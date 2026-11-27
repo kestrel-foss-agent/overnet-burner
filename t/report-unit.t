@@ -29,6 +29,18 @@ subtest 'build validates its run directory argument' => sub {
   like $@, qr/run\ directory\ does\ not\ exist/mx, 'the absent run directory is reported';
 };
 
+subtest 'scenario measurements survive report regeneration' => sub {
+  my $dir  = _ledgered_run(run_id => 'extensions', status => 'completed');
+  my $path = File::Spec->catfile($dir, 'artifacts', 'report-extensions.json');
+  is _build_report($dir)->{extensions}, {}, 'extensions are optional';
+  _write_text($path, '{"example":{"delivered":8}}');
+  my $report = _build_report($dir);
+  is $report->{extensions}, {example => {delivered => 8}}, 'structured measurements are preserved';
+  ok((grep { $_->{id} eq 'report_extensions' } @{$report->{artifacts}}), 'source is listed as evidence');
+  _write_text($path, '[]');
+  like dies { _build_report($dir) }, qr/must contain an object/, 'rejects an invalid extension document';
+};
+
 subtest 'runs that never completed are not evaluated' => sub {
   my $created = _build_report(_ledgered_run(run_id => 'created', status => 'created'));
   is $created->{run}{status},       'created',       'an initialized run reports created status';

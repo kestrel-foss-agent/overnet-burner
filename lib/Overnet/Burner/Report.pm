@@ -61,6 +61,10 @@ sub build {
   my $inventory = _read_optional_json_file(_path($run_dir, 'artifacts', 'rex', 'inventory', 'hosts.json'),);
   my $clocks    = _read_optional_json_file(_path($run_dir, 'clocks.json'));
 
+  my $extra_path = _path($run_dir, 'artifacts', 'report-extensions.json');
+  my $extensions = -e $extra_path ? _read_json_file($extra_path) : {};
+  croak "report-extensions.json must contain an object\n" if ref $extensions ne 'HASH';
+
   my ($metrics, $summary, $metrics_error) = _metrics($run_dir, $plan, $manifest);
   my $thresholds = _thresholds($config, $metrics, $manifest, $summary);
   my $chaos      = _chaos($plan, $events);
@@ -80,7 +84,7 @@ sub build {
     artifacts      => _artifacts($run_dir),
     diagnostics    => _diagnostics($manifest, $metrics, $metrics_error, $thresholds, $clocks),
     human_summary  => _human_summary($manifest, $metrics, $thresholds),
-    extensions     => {},
+    extensions     => $extensions,
   };
 
   return $report;
@@ -648,6 +652,7 @@ sub _chaos_hook_row {
 sub _artifacts {
   my ($run_dir) = @_;
   my @candidates = (
+    [report_extensions     => 'artifacts/report-extensions.json',     'application/json',     'evidence',   0],
     [manifest              => 'manifest.json',                        'application/json',     'evidence',   1],
     [scenario              => 'scenario.yml',                         'application/yaml',     'input',      1],
     [profile_template      => 'profile-template.yml',                 'application/yaml',     'input',      0],

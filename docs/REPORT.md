@@ -46,6 +46,11 @@ runs/<run-id>/report.json
 The `overnet-burner report` command regenerates the same artifact from an
 existing run directory.
 
+A local scenario can write a JSON object to `artifacts/report-extensions.json`
+in its run directory. Burner includes that object under `extensions` and lists
+the source file among the evidence artifacts. Use a scenario-specific key for
+its measurements. Metric streams and thresholds determine the verdict.
+
 ## Versioning
 
 Every report has:
