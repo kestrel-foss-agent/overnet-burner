@@ -12,11 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 3ce9b5f53dbb8a2cd55455fa601505f08fc7dfc1
+          ref: 83974e67f18fd95290eaef991356056e2eb2836e
           persist-credentials: false
       - name: Verify exact checkout and test the documented report gate
         run: |
-          test "$(git rev-parse HEAD)" = '3ce9b5f53dbb8a2cd55455fa601505f08fc7dfc1'
+          test "$(git rev-parse HEAD)" = '83974e67f18fd95290eaef991356056e2eb2836e'
           git show -s --format=%H
           python3 - <<'PY'
           import pathlib, re, subprocess
