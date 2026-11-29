@@ -34,6 +34,13 @@ If `health` never succeeds the run fails fast with a clear message
 
 ## 2. Write a scenario
 
+Save the three helpers as separate files alongside `first-run.yml`. Replace
+`/path/to/first-run` below with the absolute path to that directory. Burner
+executes provider commands from the per-run directory (for this example,
+`runs/first`), not the scenario directory. Use absolute paths to find the
+scripts; leave the scripts' `$PWD` paths as-is so each run gets its own
+PID, health, and log files.
+
 ```yaml
 run:
   name: first-run
@@ -44,9 +51,9 @@ topology:
     count: 1
     provider: external-command
     command:
-      start: "sh start.sh"
-      health: "sh health.sh"
-      stop: "sh stop.sh"
+      start: 'sh "/path/to/first-run/start.sh"'
+      health: 'sh "/path/to/first-run/health.sh"'
+      stop: 'sh "/path/to/first-run/stop.sh"'
     endpoints:
       - ws://127.0.0.1:7777
   publishers:
