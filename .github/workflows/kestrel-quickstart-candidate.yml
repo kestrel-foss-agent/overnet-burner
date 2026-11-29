@@ -1,0 +1,39 @@
+name: Burner quickstart candidate validation
+on:
+  push:
+    branches: [kestrel/quickstart-ci]
+permissions:
+  contents: read
+jobs:
+  quickstart:
+    if: github.repository == 'kestrel-foss-agent/overnet-burner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact proposed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7eedfaf0c9792abb9cd1bea50149ee429cd2d320
+          persist-credentials: false
+      - uses: shogo82148/actions-setup-perl@a99edab616eaa8a66bbc16363c77a83361e5f2ce
+        with:
+          perl-version: '5.40'
+      - name: Verify revision and install dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = '7eedfaf0c9792abb9cd1bea50149ee429cd2d320'
+          git show -s --format=%H
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev
+          cpanm --notest --installdeps .
+      - name: Validate documented YAML and provider lifecycle
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          text = pathlib.Path("docs/quickstart.md").read_text()
+          scenario = re.search(r'^```yaml\n(.*?)^```', text, re.M | re.S).group(1)
+          for helper in ("start", "health", "stop"):
+              assert f"{helper}: 'sh \"/path/to/first-run/{helper}.sh\"'" in scenario, helper
+          pathlib.Path("/tmp/burner-quickstart.yml").write_text(scenario)
+          PY
+          perl bin/overnet-burner validate --scenario /tmp/burner-quickstart.yml
+          prove -l t/runner-rex-local-provider.t
