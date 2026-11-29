@@ -88,8 +88,9 @@ The report's `run.verdict` is the one-line judgment:
 
 - `performance_passed` / `performance_failed` -- metrics were collected and
   judged against the thresholds.
-- `smoke_passed` -- orchestration worked but no real workload metrics were
-  collected (a wiring check, not a performance result).
+- `smoke_passed` -- orchestration completed without a performance or
+  resilience verdict. Measurements may still be present, including failed
+  operations. Check `metrics.operations` for the observed results.
 - `orchestration_failed` / `aborted` -- the run did not complete.
 
 `metrics.operations.<op>.latency_ms` carries the `p50/p90/p95/p99/mean/max`
@@ -98,6 +99,18 @@ percentiles, and `thresholds[]` shows each threshold's `status` and
 
 The raw per-event streams live under `runs/first/metrics/*.jsonl`, so the report
 percentiles can always be recomputed and audited from source data.
+
+For a plain workload where every operation must succeed, set an explicit
+threshold such as `error_rate_max: 0`. In CI, check the report rather than
+relying on the `run` command's exit status alone:
+
+```sh
+jq -e '.run.verdict == "performance_passed"' runs/first/report.json
+```
+
+Generated scenarios omit thresholds by design. For those runs, use the
+operation summaries to inspect successes and errors without treating the
+smoke verdict as a workload pass.
 
 ## 5. Compare two runs
 
