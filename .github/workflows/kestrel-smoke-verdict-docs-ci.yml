@@ -1,0 +1,29 @@
+name: Validate smoke verdict docs candidate
+on:
+  push:
+    branches: [kestrel/smoke-verdict-docs-ci]
+permissions:
+  contents: read
+jobs:
+  docs:
+    if: github.repository == 'kestrel-foss-agent/overnet-burner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3ce9b5f53dbb8a2cd55455fa601505f08fc7dfc1
+          persist-credentials: false
+      - name: Verify exact checkout and test the documented report gate
+        run: |
+          test "$(git rev-parse HEAD)" = '3ce9b5f53dbb8a2cd55455fa601505f08fc7dfc1'
+          git show -s --format=%H
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          text = pathlib.Path("docs/quickstart.md").read_text()
+          gate = re.search(r"^jq -e '([^']+)' runs/first/report.json$", text, re.M).group(1)
+          for verdict, expected in [("performance_passed", 0), ("performance_failed", 1), ("smoke_passed", 1)]:
+              actual = subprocess.run(["jq", "-e", gate], input='{"run":{"verdict":"'+verdict+'"}}', text=True).returncode
+              print(verdict, actual)
+              assert actual == expected
+          PY
