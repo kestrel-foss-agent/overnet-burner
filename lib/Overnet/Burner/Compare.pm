@@ -120,15 +120,15 @@ sub _threshold_change {
     return 'removed';
   }
 
-  my $was_failed = ($baseline->{status}  || q{}) eq 'failed';
-  my $is_failed  = ($candidate->{status} || q{}) eq 'failed';
-  if ($is_failed && !$was_failed) {
+  my $before = $baseline->{status}  || q{};
+  my $after  = $candidate->{status} || q{};
+  if ($before eq 'passed' && $after eq 'failed') {
     return 'regressed';
   }
-  if ($was_failed && !$is_failed) {
+  if ($before eq 'failed' && $after eq 'passed') {
     return 'improved';
   }
-  if (($baseline->{status} || q{}) ne ($candidate->{status} || q{})) {
+  if ($before ne $after) {
     return 'changed';
   }
 

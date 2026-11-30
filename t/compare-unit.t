@@ -86,6 +86,18 @@ subtest 'a threshold recovering from failed to passed is an improvement' => sub 
   ok !$diff->{summary}{regressed}, 'an improvement alone is not a regression';
 };
 
+subtest 'an unevaluated threshold is neither a recovery nor a regression' => sub {
+  my $failed  = _report(thresholds => [_threshold(id => 'error_rate_max', status => 'failed', observed_value => 0.5)]);
+  my $missing = _report(thresholds => [_threshold(id => 'error_rate_max', status => 'not_evaluated')]);
+
+  my $forward = $CMP->compare(baseline => $failed, candidate => $missing);
+  is $forward->{thresholds}[0]{change},          'changed', 'missing observation is not a recovery';
+  is $forward->{summary}{thresholds_improved}, 0,         'no improvement is counted';
+  my $reverse = $CMP->compare(baseline => $missing, candidate => $failed);
+  is $reverse->{thresholds}[0]{change},           'changed', 'no previously passing threshold became failing';
+  is $reverse->{summary}{thresholds_regressed}, 0,         'no threshold regression is counted';
+};
+
 subtest 'thresholds present in only one report are added or removed' => sub {
   my $base = _report(thresholds => [_threshold(id => 'only_base', status => 'passed', observed_value => 1)]);
   my $cand = _report(thresholds => [_threshold(id => 'only_cand', status => 'passed', observed_value => 1)]);
