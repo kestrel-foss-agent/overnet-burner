@@ -24,8 +24,8 @@ topology:
 workload:
   publish_rate_per_second: 5
   subscription_filters:
-    - kinds: [37800]
-      "#overnet_ot": ["chat.channel"]
+    - kinds: [7800]
+      "#overnet_ot": ["burner.workload"]
 
 thresholds:
   publish_p99_ms: 250
