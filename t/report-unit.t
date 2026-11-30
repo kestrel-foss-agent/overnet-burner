@@ -344,6 +344,42 @@ subtest 'collected metrics judge thresholds and the verdict' => sub {
     'the missing metrics are named in the summary';
 };
 
+subtest 'an error-rate gate requires measured events' => sub {
+  my $scenario_path = File::Spec->catfile($tmp, 'empty-main.yml');
+  _write_text($scenario_path, <<'YAML');
+run:
+  name: empty-main
+  duration: 60
+  seed: 12345
+topology:
+  relays:
+    count: 1
+    provider: generic-relay
+  publishers:
+    count: 1
+workload:
+  publish_rate_per_second: 1
+  warmup:
+    duration: 10
+thresholds:
+  error_rate_max: 0
+YAML
+
+  my $report = _build_report(
+    _ledgered_run(
+      run_id        => 'empty-main',
+      status        => 'completed',
+      scenario_path => $scenario_path,
+      metrics       => {'publisher-001' => [_metric_event(phase => 'warmup')]},
+    ),
+  );
+  is $report->{metrics}{operations}, {}, 'warmup does not supply measured operation rows';
+  is $report->{thresholds}[0]{status}, 'not_evaluated', 'zero samples cannot pass an error-rate gate';
+  is $report->{thresholds}[0]{reason}, 'metric_missing', 'the rate is missing without a denominator';
+  is $report->{thresholds}[0]{observed_value}, undef, 'no error rate was observed';
+  is $report->{run}{verdict}, 'inconclusive_partial_run', 'a missing requested rate makes the run inconclusive';
+};
+
 subtest 'raw metric paths resolve through the summary' => sub {
   my $scenario_path = File::Spec->catfile($tmp, 'raw-paths.yml');
   _write_text($scenario_path, <<'YAML');

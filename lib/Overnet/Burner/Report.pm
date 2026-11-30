@@ -552,6 +552,9 @@ sub _resolve_metric_path {
 
   return if !$summary || !defined $metric;
 
+  # The summary's zero default is not an observed rate without samples.
+  return if $metric eq 'overall.error_rate' && !($summary->{overall}{count} // 0);
+
   my @segments = split /[.]/mxs, $metric;
   return if !@segments;
 
