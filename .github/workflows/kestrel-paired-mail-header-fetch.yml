@@ -1,0 +1,104 @@
+name: Compare serial and batched mail observations
+on:
+  push:
+    branches: [kestrel/paired-mail-header-fetch]
+permissions:
+  contents: read
+jobs:
+  paired:
+    if: github.repository == 'kestrel-foss-agent/overnet-burner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Check out the experiment inputs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: experiment
+          persist-credentials: false
+      - name: Check out exact Email Server source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: overnet-project/email-server
+          ref: c55e434f8cb201c204cd976f27f868f4ffc5c00e
+          path: email-server
+          persist-credentials: false
+      - name: Check out exact Burner source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: overnet-project/overnet-burner
+          ref: 679bccc529409ea670a5cb8fbb8cc24cf8bc8118
+          path: burner
+          persist-credentials: false
+      - name: Check out exact Overnet Perl source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: overnet-project/overnet-perl
+          ref: 63c450f5d36582e260e73e931271a9b02e0c9197
+          path: overnet-perl
+          persist-credentials: false
+      - uses: shogo82148/actions-setup-perl@a99edab616eaa8a66bbc16363c77a83361e5f2ce
+        with:
+          perl-version: '5.40'
+      - name: Verify source and prepare the Burner runtime
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker version > evidence/docker-version.txt
+          test "$(git -C email-server rev-parse HEAD)" = c55e434f8cb201c204cd976f27f868f4ffc5c00e
+          test "$(git -C burner rev-parse HEAD)" = 679bccc529409ea670a5cb8fbb8cc24cf8bc8118
+          test "$(git -C overnet-perl rev-parse HEAD)" = 63c450f5d36582e260e73e931271a9b02e0c9197
+          for p in experiment email-server burner overnet-perl; do
+            printf '%s %s\n' "$p" "$(git -C "$p" rev-parse HEAD)"
+          done | tee evidence/revisions.txt
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev
+          sh overnet-perl/core-perl/maint/install-net-nostr.sh --notest
+          cpanm --notest --installdeps ./burner
+          perl -MRex -MNet::Nostr -e 'printf "Perl %s; Rex %s; Net::Nostr %s\n", $^V, $Rex::VERSION, $Net::Nostr::VERSION' | tee evidence/host-versions.txt
+      - name: Run one serial and one batched isolated mail fixture
+        env:
+          OVERNET_BURNER_LIFECYCLE_TIMEOUT: '1500'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          export OVERNET_MAIL_ROOT="$GITHUB_WORKSPACE/email-server"
+          scenario="$OVERNET_MAIL_ROOT/lab/auth-imap/concurrent.yml"
+          perl burner/bin/overnet-burner validate --scenario "$scenario"
+          for arm in serial batch; do
+            patch="$GITHUB_WORKSPACE/experiment/experiments/paired-mail-header-fetch/$arm.patch"
+            case "$arm" in
+              serial) digest=1b1990b66f07af515dc2f1a2882ccf43f26deaea75b38cf64773ce68a3933981 ;;
+              batch) digest=eeca3508b8e56e9707a14a8029c7dca11701cd8cbdfca0b7c5eb0f0277cde285 ;;
+            esac
+            printf '%s  %s\n' "$digest" "$patch" | sha256sum --check
+            test -z "$(git -C email-server status --porcelain)"
+            git -C email-server apply --check "$patch"
+            git -C email-server apply "$patch"
+            git -C email-server diff --check
+            python3 -B email-server/lab/auth-imap/test-concurrent.py
+            perl burner/bin/overnet-burner run --runner rex-local-workers --scenario "$scenario" \
+              --runs-dir "$GITHUB_WORKSPACE/evidence/runs" --run-id "$arm" 2>&1 | tee "evidence/$arm-cli.log"
+            report="evidence/runs/$arm/report.json"
+            jq -e '.run.verdict == "performance_passed" and .metrics.collected == true and
+              (.extensions.mail_delivery | .sent == 100 and .accepted == 100 and .delivered == 100 and
+              .delivered_by_inbox == {"alice":50,"bob":50} and .missing == 0 and .duplicate == 0 and
+              .wrong_inbox == 0 and .unexpected == 0 and .queue_empty == true and .passed == true)' "$report"
+            jq -e '(.attempts | length) == 100 and (.copies | length) == 100 and
+              ([.polls[].new_count] | add) == 100' "evidence/runs/$arm/artifacts/mail-observer-timing.json"
+            git -C email-server apply -R "$patch"
+          done
+      - name: Retain evidence for both arms
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: burner-paired-mail-header-fetch
+          retention-days: 14
+          path: |
+            evidence/*.txt
+            evidence/*-cli.log
+            evidence/runs/*/report.json
+            evidence/runs/*/manifest.json
+            evidence/runs/*/plan.json
+            evidence/runs/*/metrics/
+            evidence/runs/*/metrics.jsonl
+            evidence/runs/*/artifacts/mail-observer-timing.json

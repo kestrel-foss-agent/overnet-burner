@@ -1,0 +1,66 @@
+--- a/lab/auth-imap/concurrent_mail.py
++++ b/lab/auth-imap/concurrent_mail.py
+@@ -65,6 +65,7 @@
+     ctx = ssl.create_default_context(cafile=ROOT / 'server-ca.crt')
+     ctx.load_cert_chain(home / 'credentials/client.crt', home / 'credentials/client.key')
+     seen = {}
++    polls = []
+     with imaplib.IMAP4_SSL('localhost', 19993, ssl_context=ctx, timeout=15) as imap:
+         checked(imap.authenticate('EXTERNAL', lambda _: account.encode('ascii')))
+         if checked(imap.select(readonly=True)) != [b'0']:
+@@ -73,6 +74,7 @@
+         while True:
+             # A final refresh after the queue drains catches late extra copies.
+             final = DRAINED.exists()
++            poll_start = time.monotonic()
+             checked(imap.noop())
+             uids = checked(imap.uid('SEARCH', None, 'ALL'))[0].split()
+             visible = time.monotonic()
+@@ -83,13 +85,16 @@
+                 header, = [row[1] for row in rows if isinstance(row, tuple)]
+                 message_id = BytesHeaderParser().parsebytes(header).get('Message-ID')
+                 seen[uid] = dict(id=message_id, account=account, visible=visible)
++            polls.append(dict(account=account, search_started=poll_start,
++                              search_finished=visible, fetch_finished=time.monotonic(),
++                              new_count=sum(uid in seen and seen[uid]['visible'] == visible for uid in uids)))
+             if final:
+                 final_uids = set(uids)
+                 for uid, copy in seen.items():
+                     copy['present'] = uid in final_uids
+                 break
+             time.sleep(.1)
+-    return list(seen.values())
++    return dict(copies=list(seen.values()), polls=polls)
+ 
+ 
+ def exercise():
+@@ -125,12 +130,15 @@
+             time.sleep(.25)
+         DRAINED.touch()
+         copies = []
++        polls = []
+         for process, _ in readers:
+             output, _ = process.communicate(timeout=60)
+             if process.returncode:
+                 raise RuntimeError('IMAP reader exited before its final snapshot')
+-            copies.extend(json.loads(output))
+-    return dict(attempts=attempts, copies=copies, queue_empty=not queue.strip(),
++            observed = json.loads(output)
++            copies.extend(observed['copies'])
++            polls.extend(observed['polls'])
++    return dict(attempts=attempts, copies=copies, polls=polls, queue_empty=not queue.strip(),
+                 utc_offset=utc_offset, finished=time.monotonic())
+ 
+ 
+--- a/lab/auth-imap/burner_worker.py
++++ b/lab/auth-imap/burner_worker.py
+@@ -85,6 +85,9 @@
+     temporary = path.with_suffix('.tmp')
+     temporary.write_text(json.dumps({'mail_delivery': counts}) + '\n')
+     temporary.replace(path)
++    timing = root / 'artifacts' / 'mail-observer-timing.json'
++    timing.write_text(json.dumps({'polls': evidence['polls'],
++                                  'attempts': evidence['attempts'], 'copies': evidence['copies']}) + '\n')
+ 
+ 
+ if __name__ == '__main__':

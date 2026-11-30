@@ -1,0 +1,172 @@
+--- a/lab/auth-imap/concurrent_mail.py
++++ b/lab/auth-imap/concurrent_mail.py
+@@ -8,6 +8,7 @@
+ import json
+ from pathlib import Path
+ import pwd
++import re
+ import smtplib
+ import ssl
+ import subprocess
+@@ -60,11 +61,39 @@
+     return data
+ 
+ 
++def fetch_message_ids(imap, uids):
++    """Fetch unseen header literals in bounded batches, keyed by the returned UID."""
++    ids = {}
++    uid_field = rb'(?:^|[ (])UID ([0-9]+)(?=[ )])'
++    for offset in range(0, len(uids), 16):
++        batch = uids[offset:offset + 16]
++        rows = checked(imap.uid('FETCH', b','.join(batch), '(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])'))
++        expected = set(batch)
++        for index, row in enumerate(rows):
++            if not isinstance(row, tuple):
++                continue
++            lead, header = row
++            # imaplib splits each FETCH literal and its trailing fields into two entries.
++            tail = rows[index + 1] if index + 1 < len(rows) else None
++            if not isinstance(tail, bytes) or not tail.endswith(b')'):
++                raise RuntimeError('IMAP FETCH header has no closing response')
++            matches = re.findall(uid_field, lead + b' ' + tail)
++            if len(matches) != 1 or matches[0] not in expected:
++                raise RuntimeError('IMAP FETCH header has an unexpected or duplicate UID')
++            uid = matches[0]
++            expected.remove(uid)
++            ids[uid] = BytesHeaderParser().parsebytes(header).get('Message-ID')
++        if expected:
++            raise RuntimeError('IMAP FETCH did not return every requested header')
++    return ids
++
++
+ def observe(account):
+     home = Path.home()
+     ctx = ssl.create_default_context(cafile=ROOT / 'server-ca.crt')
+     ctx.load_cert_chain(home / 'credentials/client.crt', home / 'credentials/client.key')
+     seen = {}
++    polls = []
+     with imaplib.IMAP4_SSL('localhost', 19993, ssl_context=ctx, timeout=15) as imap:
+         checked(imap.authenticate('EXTERNAL', lambda _: account.encode('ascii')))
+         if checked(imap.select(readonly=True)) != [b'0']:
+@@ -73,23 +102,23 @@
+         while True:
+             # A final refresh after the queue drains catches late extra copies.
+             final = DRAINED.exists()
++            poll_start = time.monotonic()
+             checked(imap.noop())
+             uids = checked(imap.uid('SEARCH', None, 'ALL'))[0].split()
+             visible = time.monotonic()
+-            for uid in uids:
+-                if uid in seen:
+-                    continue
+-                rows = checked(imap.uid('FETCH', uid, '(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])'))
+-                header, = [row[1] for row in rows if isinstance(row, tuple)]
+-                message_id = BytesHeaderParser().parsebytes(header).get('Message-ID')
++            pending = [uid for uid in uids if uid not in seen]
++            for uid, message_id in fetch_message_ids(imap, pending).items():
+                 seen[uid] = dict(id=message_id, account=account, visible=visible)
++            polls.append(dict(account=account, search_started=poll_start,
++                              search_finished=visible, fetch_finished=time.monotonic(),
++                              new_count=sum(uid in seen and seen[uid]['visible'] == visible for uid in uids)))
+             if final:
+                 final_uids = set(uids)
+                 for uid, copy in seen.items():
+                     copy['present'] = uid in final_uids
+                 break
+             time.sleep(.1)
+-    return list(seen.values())
++    return dict(copies=list(seen.values()), polls=polls)
+ 
+ 
+ def exercise():
+@@ -125,12 +154,15 @@
+             time.sleep(.25)
+         DRAINED.touch()
+         copies = []
++        polls = []
+         for process, _ in readers:
+             output, _ = process.communicate(timeout=60)
+             if process.returncode:
+                 raise RuntimeError('IMAP reader exited before its final snapshot')
+-            copies.extend(json.loads(output))
+-    return dict(attempts=attempts, copies=copies, queue_empty=not queue.strip(),
++            observed = json.loads(output)
++            copies.extend(observed['copies'])
++            polls.extend(observed['polls'])
++    return dict(attempts=attempts, copies=copies, polls=polls, queue_empty=not queue.strip(),
+                 utc_offset=utc_offset, finished=time.monotonic())
+ 
+ 
+--- a/lab/auth-imap/burner_worker.py
++++ b/lab/auth-imap/burner_worker.py
+@@ -85,6 +85,9 @@
+     temporary = path.with_suffix('.tmp')
+     temporary.write_text(json.dumps({'mail_delivery': counts}) + '\n')
+     temporary.replace(path)
++    timing = root / 'artifacts' / 'mail-observer-timing.json'
++    timing.write_text(json.dumps({'polls': evidence['polls'],
++                                  'attempts': evidence['attempts'], 'copies': evidence['copies']}) + '\n')
+ 
+ 
+ if __name__ == '__main__':
+--- a/lab/auth-imap/test-concurrent.py
++++ b/lab/auth-imap/test-concurrent.py
+@@ -1,7 +1,9 @@
+ """Regression checks for counting SMTP attempts and IMAP observations."""
+ import unittest
++from unittest.mock import Mock
+ 
+ from burner_worker import measure
++from concurrent_mail import fetch_message_ids
+ 
+ 
+ class MailCounts(unittest.TestCase):
+@@ -43,5 +45,48 @@
+         self.assertEqual((counts['delivered'], counts['missing'], counts['passed']), (99, 1, False))
+ 
+ 
++class HeaderBatch(unittest.TestCase):
++    def test_no_unseen_uids(self):
++        imap = Mock()
++        self.assertEqual(fetch_message_ids(imap, []), {})
++        imap.uid.assert_not_called()
++
++    def test_returned_uid_not_response_order_identifies_message(self):
++        imap = Mock()
++        imap.uid.return_value = ('OK', [
++            (b'3 (UID 30 BODY[HEADER.FIELDS (MESSAGE-ID)] {31}', b'Message-ID: <thirty@test>\r\n\r\n'),
++            b')',
++            (b'1 (BODY[HEADER.FIELDS (MESSAGE-ID)] {28}', b'Message-ID: <five@test>\r\n\r\n'),
++            b' UID 5)',
++        ])
++        self.assertEqual(fetch_message_ids(imap, [b'5', b'30']),
++                         {b'5': '<five@test>', b'30': '<thirty@test>'})
++        imap.uid.assert_called_once_with('FETCH', b'5,30', '(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])')
++
++    def test_batch_size_is_capped_at_sixteen(self):
++        imap = Mock()
++
++        def response(_operation, sequence, _fields):
++            rows = []
++            for uid in sequence.split(b','):
++                header = b'Message-ID: <' + uid + b'@test>\r\n\r\n'
++                rows.extend([(b'1 (UID ' + uid, header), b')'])
++            return 'OK', rows
++
++        imap.uid.side_effect = response
++        uids = [str(i).encode() for i in range(1, 18)]
++        result = fetch_message_ids(imap, uids)
++        self.assertEqual(result[b'17'], '<17@test>')
++        self.assertEqual(set(result), set(uids))
++        self.assertEqual([call.args[1].split(b',') for call in imap.uid.call_args_list],
++                         [uids[:16], uids[16:]])
++
++    def test_missing_requested_header_is_not_counted(self):
++        imap = Mock()
++        imap.uid.return_value = ('OK', [None])
++        with self.assertRaisesRegex(RuntimeError, 'did not return every requested header'):
++            fetch_message_ids(imap, [b'5'])
++
++
+ if __name__ == '__main__':
+     unittest.main()
