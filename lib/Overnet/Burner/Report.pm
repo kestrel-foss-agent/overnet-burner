@@ -451,26 +451,33 @@ sub _metrics {
 
   my @streams = @{$plan->{metric_streams} || []};
   my @missing;
-  my $seen = 0;
+  my @present_paths;
 
   for my $stream (@streams) {
     my $path = _path($run_dir, $stream->{path});
     if (-e $path && -s $path) {
-      $seen++;
+      push @present_paths, $path;
     } else {
       push @missing, $stream->{path};
     }
   }
 
-  my $collected = @streams && $seen == @streams ? 1 : 0;
+  my $collected = @streams && @present_paths == @streams ? 1 : 0;
 
   my $multi_phase = scalar(@{$plan->{workload}{phases} || []}) > 1;
   my $summary;
   my $metrics_error;
-  if ($collected) {
+  if (@present_paths) {
     eval {
-      $summary =
-        Overnet::Burner::Metrics->summarize_stream_files($run_dir, \@streams, $multi_phase ? (phase => 'main') : (),);
+      if ($collected) {
+        $summary =
+          Overnet::Burner::Metrics->summarize_stream_files($run_dir, \@streams, $multi_phase ? (phase => 'main') : (),);
+      } else {
+        # Diagnose invalid files without summarizing incomplete workload data.
+        for my $path (@present_paths) {
+          Overnet::Burner::Metrics->read_stream($path);
+        }
+      }
       1;
     } or do {
       $metrics_error = $EVAL_ERROR || 'metric stream summarization failed';
@@ -490,7 +497,7 @@ sub _metrics {
     reason    => $reason,
     streams   => {
       expected => scalar @streams,
-      seen     => $seen,
+      seen     => scalar @present_paths,
       missing  => \@missing,
     },
     operations => $summary ? $summary->{operations} : {},

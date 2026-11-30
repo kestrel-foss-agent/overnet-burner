@@ -481,6 +481,20 @@ subtest 'corrupt metric streams are a configuration error' => sub {
   is [map { $_->{reason} } @{$report->{thresholds}}],
     [('configuration_error') x 3],
     'thresholds are excused as configuration errors';
+
+  _write_text(File::Spec->catfile($run_dir, 'metrics', 'subscriber-001.jsonl'), q{});
+  my $partial = _build_report($run_dir);
+  is $partial->{metrics}{streams}{missing}, ['metrics/subscriber-001.jsonl'],
+    'an empty stream is still listed as missing';
+  is $partial->{metrics}{collected}, JSON::false, 'the partial data do not count as collected';
+  is $partial->{run}{verdict}, 'inconclusive_no_metrics', 'an empty stream cannot hide corruption';
+  is $partial->{diagnostics}{errors}[0]{code}, 'metrics_configuration_error',
+    'a corrupt present stream is still a diagnostic';
+  like $partial->{diagnostics}{errors}[0]{message}, qr/publisher-001[.]jsonl\ line\ 2/mx,
+    'the diagnostic names the corrupt file and line';
+  is [map { $_->{status} } @{$partial->{thresholds}}],
+    [('not_evaluated') x 3],
+    'incomplete data cannot satisfy thresholds';
 };
 
 subtest 'abuse metrics make the run a resilience experiment' => sub {
