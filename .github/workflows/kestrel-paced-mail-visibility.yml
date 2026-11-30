@@ -1,0 +1,215 @@
+name: Burner paced mail visibility evidence
+on:
+  push:
+    branches: [kestrel/paced-mail-visibility]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    if: github.repository == 'kestrel-foss-agent/overnet-burner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out exact Email Server baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: overnet-project/email-server
+          ref: e22aff228c4b556236c41be455dca1471f526a86
+          path: email-server
+          persist-credentials: false
+      - name: Check out exact Burner revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: overnet-project/overnet-burner
+          ref: 679bccc529409ea670a5cb8fbb8cc24cf8bc8118
+          path: burner
+          persist-credentials: false
+      - name: Check out exact Overnet Perl revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: overnet-project/overnet-perl
+          ref: 63c450f5d36582e260e73e931271a9b02e0c9197
+          path: overnet-perl
+          persist-credentials: false
+      - uses: shogo82148/actions-setup-perl@a99edab616eaa8a66bbc16363c77a83361e5f2ce
+        with:
+          perl-version: '5.40'
+      - name: Verify Docker and install Burner dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker version > evidence/docker-version.txt
+          for p in email-server burner overnet-perl; do
+            printf '%s %s\n' "$p" "$(git -C "$p" rev-parse HEAD)"
+          done | tee evidence/revisions.txt
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev
+          sh overnet-perl/core-perl/maint/install-net-nostr.sh --notest
+          cpanm --notest --installdeps ./burner
+          perl -MRex -MNet::Nostr -e 'printf "Perl %s; Rex %s; Net::Nostr %s\n", $^V, $Rex::VERSION, $Net::Nostr::VERSION' | tee evidence/host-versions.txt
+          python3 email-server/lab/auth-imap/test-concurrent.py
+      - name: Apply the lab-only pacing and observation overlay
+        run: |
+          set -euo pipefail
+          cat > evidence/pacing.patch <<'OVERLAY'
+          --- a/lab/auth-imap/concurrent_mail.py
+          +++ b/lab/auth-imap/concurrent_mail.py
+          @@ -20,6 +20,7 @@
+           ACCOUNTS = ('alice', 'bob')
+           SENDERS = 4
+           PER_SENDER = 25
+          +SEND_INTERVAL_SECONDS = 0.5
+           DRAINED = ROOT / 'finished-sending'
+           
+           
+          @@ -27,8 +28,13 @@
+               attempts = []
+               smtp = None
+               start.wait(timeout=10)
+          +    next_send = time.monotonic()
+               try:
+                   for index in range(PER_SENDER):
+          +            remaining = next_send - time.monotonic()
+          +            if remaining > 0:
+          +                time.sleep(remaining)
+          +            next_send = time.monotonic() + SEND_INTERVAL_SECONDS
+                       account = ACCOUNTS[(sender + index) % len(ACCOUNTS)]
+                       msg = EmailMessage(policy=SMTP)
+                       msg['From'] = 'sender@reference.invalid'
+          @@ -65,6 +71,7 @@
+               ctx = ssl.create_default_context(cafile=ROOT / 'server-ca.crt')
+               ctx.load_cert_chain(home / 'credentials/client.crt', home / 'credentials/client.key')
+               seen = {}
+          +    polls = []
+               with imaplib.IMAP4_SSL('localhost', 19993, ssl_context=ctx, timeout=15) as imap:
+                   checked(imap.authenticate('EXTERNAL', lambda _: account.encode('ascii')))
+                   if checked(imap.select(readonly=True)) != [b'0']:
+          @@ -73,23 +80,29 @@
+                   while True:
+                       # A final refresh after the queue drains catches late extra copies.
+                       final = DRAINED.exists()
+          +            poll_start = time.monotonic()
+                       checked(imap.noop())
+                       uids = checked(imap.uid('SEARCH', None, 'ALL'))[0].split()
+                       visible = time.monotonic()
+          +            new_count = 0
+                       for uid in uids:
+                           if uid in seen:
+                               continue
+          +                new_count += 1
+                           rows = checked(imap.uid('FETCH', uid, '(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])'))
+                           header, = [row[1] for row in rows if isinstance(row, tuple)]
+                           message_id = BytesHeaderParser().parsebytes(header).get('Message-ID')
+                           seen[uid] = dict(id=message_id, account=account, visible=visible)
+          +            polls.append(dict(account=account, search_started=poll_start,
+          +                              search_finished=visible, fetch_finished=time.monotonic(),
+          +                              new_count=new_count, final=final))
+                       if final:
+                           final_uids = set(uids)
+                           for uid, copy in seen.items():
+                               copy['present'] = uid in final_uids
+                           break
+                       time.sleep(.1)
+          -    return list(seen.values())
+          +    return dict(copies=list(seen.values()), polls=polls)
+           
+           
+           def exercise():
+          @@ -125,12 +138,21 @@
+                       time.sleep(.25)
+                   DRAINED.touch()
+                   copies = []
+          +        polls = []
+                   for process, _ in readers:
+                       output, _ = process.communicate(timeout=60)
+                       if process.returncode:
+                           raise RuntimeError('IMAP reader exited before its final snapshot')
+          -            copies.extend(json.loads(output))
+          -    return dict(attempts=attempts, copies=copies, queue_empty=not queue.strip(),
+          +            observations = json.loads(output)
+          +            copies.extend(observations['copies'])
+          +            polls.extend(observations['polls'])
+          +    postfix_log = Path('/var/log/inbound-postfix.log')
+          +    try:
+          +        delivery_log = postfix_log.read_text(errors='replace') if postfix_log.is_file() else None
+          +    except OSError:
+          +        delivery_log = None
+          +    return dict(attempts=attempts, copies=copies, polls=polls, delivery_log=delivery_log,
+          +                queue_empty=not queue.strip(),
+                           utc_offset=utc_offset, finished=time.monotonic())
+           
+           
+          --- a/lab/auth-imap/burner_worker.py
+          +++ b/lab/auth-imap/burner_worker.py
+          @@ -86,6 +86,14 @@
+               temporary.write_text(json.dumps({'mail_delivery': counts}) + '\n')
+               temporary.replace(path)
+           
+          +    timing = root / 'artifacts' / 'mail-visibility-timing.json'
+          +    timing_tmp = timing.with_suffix('.tmp')
+          +    timing_tmp.write_text(json.dumps({key: evidence[key] for key in
+          +                                      ('attempts', 'copies', 'polls', 'utc_offset')}))
+          +    timing_tmp.replace(timing)
+          +    if evidence['delivery_log'] is not None:
+          +        (root / 'artifacts' / 'synthetic-postfix-delivery.log').write_text(evidence['delivery_log'])
+          +
+           
+           if __name__ == '__main__':
+               main()
+          OVERLAY
+          echo 'de4ebe68ee3708420e356f016bb0d6cb57c8faec784d6f0fa519d379af8984d3  evidence/pacing.patch' | sha256sum --check
+          git -C email-server apply --check "$GITHUB_WORKSPACE/evidence/pacing.patch"
+          git -C email-server apply "$GITHUB_WORKSPACE/evidence/pacing.patch"
+          python3 email-server/lab/auth-imap/test-concurrent.py
+      - name: Run one disposable paced mail scenario
+        env:
+          OVERNET_BURNER_LIFECYCLE_TIMEOUT: '1500'
+        run: |
+          set -euo pipefail
+          export OVERNET_MAIL_ROOT="$GITHUB_WORKSPACE/email-server"
+          scenario="$OVERNET_MAIL_ROOT/lab/auth-imap/concurrent.yml"
+          state="$GITHUB_WORKSPACE/evidence/runs/paced/mail-container"
+          perl burner/bin/overnet-burner validate --scenario "$scenario"
+          (
+            for ((i=0; i<1320; i++)); do
+              if [[ -s "$state" ]]; then
+                read -r name < "$state" || continue
+                if [[ "$name" == overnet-auth-imap-* ]] && [[ "$(docker inspect --format '{{ index .Config.Labels "org.overnet.mail-lab.state" }}' "$name")" == "$state" ]]; then
+                  docker inspect --format '{{.Image}}' "$name" > evidence/image-id.txt
+                  docker exec "$name" cat /lab/versions.txt > evidence/lab-versions.txt
+                  break
+                fi
+              fi
+              sleep 2
+            done
+          ) &
+          observer=$!
+          trap 'kill "$observer" 2>/dev/null || true; wait "$observer" 2>/dev/null || true' EXIT
+          status=0
+          perl burner/bin/overnet-burner run --runner rex-local-workers --scenario "$scenario" --runs-dir "$GITHUB_WORKSPACE/evidence/runs" --run-id paced 2>&1 | tee evidence/burner-cli.log || status=$?
+          report=evidence/runs/paced/report.json
+          if [[ -s "$report" ]]; then
+            jq '{verdict:.run.verdict,collected:.metrics.collected,mail:.extensions.mail_delivery,visibility:.metrics.operations.imap_visibility}' "$report"
+          fi
+          test "$status" -eq 0
+          jq -e '(.attempts | length) == 100 and (.copies | length) == 100 and (.polls | length) > 0' evidence/runs/paced/artifacts/mail-visibility-timing.json
+          jq -e '.run.verdict == "performance_passed" and .metrics.collected == true and (.extensions.mail_delivery | .sent == 100 and .accepted == 100 and .delivered == 100 and .delivered_by_inbox == {"alice":50,"bob":50} and .missing == 0 and .duplicate == 0 and .wrong_inbox == 0 and .unexpected == 0 and .queue_empty == true and .passed == true)' "$report"
+      - name: Retain evidence and per-worker metrics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: burner-paced-mail-evidence
+          retention-days: 14
+          path: |
+            evidence/*.txt
+            evidence/pacing.patch
+            evidence/runs/paced/artifacts/
+            evidence/burner-cli.log
+            evidence/runs/paced/plan.json
+            evidence/runs/paced/config.normalized.json
+            evidence/runs/paced/manifest.json
+            evidence/runs/paced/report.json
+            evidence/runs/paced/scenario.yml
+            evidence/runs/paced/metrics.jsonl
+            evidence/runs/paced/metrics/
+            evidence/runs/paced/logs/
