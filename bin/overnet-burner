@@ -20,6 +20,7 @@ use Overnet::Burner::RunLedger;
 use Overnet::Burner::Runner;
 use Overnet::Burner::Util qw(checked_print json_text read_file read_json_file write_file);
 use Overnet::Burner::WorkerCommand;
+use Overnet::Burner::Workflow;
 
 our $VERSION = '0.001';
 
@@ -121,6 +122,14 @@ my @COMMANDS = (
     ],
   },
   {
+    name     => 'workflow',
+    summary  => 'Run ordered local actions and required checks.',
+    synopsis => 'Run a reviewed workflow provider in step order. An unobserved or failed step blocks a pass.',
+    usage    => 'overnet-burner workflow --scenario FILE --run-dir NEW_DIR',
+    options  =>
+      [['--scenario FILE', 'workflow YAML (required)'], ['--run-dir NEW_DIR', 'new results directory (required)'],],
+  },
+  {
     name     => 'report',
     summary  => 'Regenerate report.json for a completed run.',
     synopsis => 'Regenerate report.json for a completed run directory by aggregating its metric streams and '
@@ -192,6 +201,9 @@ sub main {
     }
     if ($command eq 'run') {
       return _run(@args);
+    }
+    if ($command eq 'workflow') {
+      return _workflow(@args);
     }
     if ($command eq 'report') {
       return _report(@args);
@@ -632,6 +644,17 @@ sub _run {
   checked_print(\*STDOUT, "wrote report: $report_path\n");
 
   return 0;
+}
+
+sub _workflow {
+  my @args = @_;
+  my ($path, $dir);
+  GetOptionsFromArray(\@args, 'scenario=s' => \$path, 'run-dir=s' => \$dir) or return _usage();
+  die "--scenario and --run-dir are required\n" if !$path || !$dir;
+  die "unexpected arguments: @args\n"           if @args;
+  my $report = Overnet::Burner::Workflow->run_file($path, $dir);
+  checked_print(\*STDOUT, "workflow $report->{verdict}: $dir/workflow-report.json\n");
+  return $report->{verdict} eq 'passed' ? 0 : 1;
 }
 
 sub _report {

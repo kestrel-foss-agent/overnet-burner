@@ -42,6 +42,7 @@ sub normalize {
   my $copy = clone_json($config);
 
   _require_mapping_ref($copy, 'root');
+  croak "use the workflow command for workflow scenarios\n" if exists $copy->{workflow_version};
   _require_optional_mapping($copy, 'run');
   _require_optional_mapping($copy, 'topology');
   _require_optional_mapping($copy, 'workload');
