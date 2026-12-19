@@ -27,10 +27,14 @@ Before executing anything Burner records every planned step as `not_run`.
 It updates the report by atomic rename before and after each operation. A
 started step without a recorded outcome remains `unconfirmed`, even if the
 operation itself had a side effect. An observed false check or provider error
-is `failed`; an unavailable observation is `not_run` with a reason. Following
-steps remain `not_run/not_reached`. Neither an interruption nor a missing check
-can produce a passing verdict. These are process-interruption semantics, not
-a power-loss durability guarantee.
+is `failed`; an unavailable observation is `not_run` with a reason. When an
+observation lacks valid declared evidence, `missing_evidence_fields` lists the
+field names without their values. A reported pass with missing evidence stays
+incomplete. An observed failure stays failed with its original reason even
+when evidence is incomplete. Following steps remain `not_run/not_reached`.
+Neither an interruption nor a missing check can produce a passing verdict.
+These are process-interruption semantics, not a power-loss durability
+guarantee.
 
 ## Adding a provider
 

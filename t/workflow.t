@@ -158,9 +158,37 @@ subtest 'a provider must supply valid evidence as well as a passing result' => s
       'invalid observation is distinct from success and stops later steps';
     is $report->{steps}[1]{evidence}, {source_bytes => 21, bytes_equal => 1},
       'only valid declared observations retained';
+    is $report->{steps}[1]{missing_evidence_fields}, ['restored_bytes'],    'only the missing field name is recorded';
     is read_json_file("$tmp/evidence-$name/workflow-report.json"), $report, 'saved verdict and evidence agree';
     unlike json_text($report), $redacted, 'invalid observation values are not retained' if defined $redacted;
   }
+};
+
+subtest 'incomplete evidence does not erase an observed failed check' => sub {
+  write_file($scenario, source_with(qw(seed restored-matches-source backup)));
+  local $operations->{'restored-matches-source'}[1] = sub {
+    return {
+      pass           => 0,
+      source_bytes   => 21,
+      restored_bytes => 'private provider detail',
+      unrelated      => 'never declared',
+    };
+  };
+
+  my $dir    = "$tmp/failed-with-incomplete-evidence";
+  my $report = Overnet::Burner::Workflow->run_file($scenario, $dir);
+  is $report->{verdict}, 'failed', 'known failure wins over incomplete evidence';
+  is [map { $_->{status} } @{$report->{steps}}], [qw(passed failed not_run)],
+    'the check ran and failed; the following action did not run';
+  is [map { $_->{reason} } @{$report->{steps}}], [qw(observed condition_not_met not_reached)],
+    'the primary failure reason survives';
+  is $report->{steps}[1]{missing_evidence_fields}, [qw(restored_bytes bytes_equal)],
+    'names of invalid and absent evidence are recorded in provider order';
+  is $report->{steps}[1]{evidence}, {source_bytes => 21}, 'only valid declared evidence is recorded';
+  my $saved = read_file("$dir/workflow-report.json");
+  is read_json_file("$dir/workflow-report.json"), $report, 'saved report preserves failure and evidence status';
+  unlike $saved, qr/private\ provider\ detail|unrelated|never\ declared/mx,
+    'the report never publishes invalid values or undeclared fields';
 };
 
 subtest 'a malformed provider result cannot be taken as success' => sub {

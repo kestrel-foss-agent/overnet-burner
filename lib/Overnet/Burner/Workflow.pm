@@ -105,16 +105,19 @@ sub run_file {
       @{$step}{qw(status reason)} = qw(failed condition_not_met);
     }
 
-    # Only the provider's explicitly registered numeric observations may leave the fixture.
+    # Report only registered numeric values or the names of unavailable fields.
     if (ref $observed eq 'HASH') {
       for my $field (@{$registry->{$step->{operation}}[2]}) {
         my $value = $observed->{$field};
         if (defined $value && !ref $value && $value =~ /\A[0-9]{1,12}\z/mxs) {
           $step->{evidence}{$field} = 0 + $value;
         } else {
-          @{$step}{qw(status reason)} = qw(not_run missing_evidence);
+          push @{$step->{missing_evidence_fields}}, $field;
         }
       }
+    }
+    if ($step->{status} eq 'passed' && exists $step->{missing_evidence_fields}) {
+      @{$step}{qw(status reason)} = qw(not_run missing_evidence);
     }
     if ($step->{status} ne 'passed') {
       $report->{verdict} = $step->{status} eq 'failed' ? 'failed' : 'incomplete';
