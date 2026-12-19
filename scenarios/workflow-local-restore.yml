@@ -1,0 +1,8 @@
+# Synthetic test of the harness, not evidence about an Overnet deployment.
+workflow_version: 1
+provider: sample-archive
+steps:
+  - {id: seed-source, operation: seed}
+  - {id: save-copy, operation: backup}
+  - {id: restore-copy, operation: restore}
+  - {id: compare-restored-bytes, operation: restored-matches-source}

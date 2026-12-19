@@ -82,6 +82,10 @@ everything down. The lower-level `provision` block remains available for
 expert scenarios that intentionally bring their own images, commands, or
 remote guests. See [docs/environments.md](docs/environments.md).
 
+For ordered actions and required checks (such as a local backup and restore),
+use the [workflow command](docs/ordered-workflows.md). Every declared step must
+pass; a skipped or unobserved check never counts as success.
+
 ## Status
 
 Implemented so far:

@@ -20,6 +20,7 @@ docs/distributed.md
 docs/environments.md
 docs/generate.md
 docs/METRICS.md
+docs/ordered-workflows.md
 docs/profile-generation.md
 docs/PROPOSAL.md
 docs/provisioning.md
@@ -98,6 +99,8 @@ lib/Overnet/Burner/Worker/Sybil.pm
 lib/Overnet/Burner/Worker/SyncBridge.pm
 lib/Overnet/Burner/Worker/Syncer.pm
 lib/Overnet/Burner/WorkerCommand.pm
+lib/Overnet/Burner/Workflow.pm
+lib/Overnet/Burner/Workflow/SampleArchive.pm
 LICENSE
 Makefile.PL
 MANIFEST			This list of files
@@ -121,6 +124,7 @@ scenarios/single-relay-baseline.yml
 scenarios/sync-mesh.yml
 scenarios/sync-pair.yml
 scenarios/sync-single-relay.yml
+scenarios/workflow-local-restore.yml
 schemas/adversary-session-v1.schema.json
 schemas/metric-event-v1.schema.json
 schemas/profile-template-v1.schema.json
@@ -221,6 +225,7 @@ t/worker-subscriber-unit.t
 t/worker-subscriber.t
 t/worker-sync-bridge-unit.t
 t/worker-syncer-unit.t
+t/workflow.t
 xt/author/coverage.t
 xt/author/devel-cover.t
 xt/author/mutation-allow.txt
