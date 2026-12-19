@@ -136,6 +136,34 @@ YAML
   is scalar @removed, 1, 'the container that failed to start is removed, not leaked';
 };
 
+subtest 'partial provisioning cleans up both the successful and incomplete guest' => sub {
+  local $ENV{OVERNET_BURNER_TEST_ENGINE_LOG} = $engine_log;
+  local $ENV{OVERNET_BURNER_DOCKER}          = _write_emulating_engine($tmp);
+  my $run_id = 'partial-container-start';
+  local $ENV{OVERNET_BURNER_TEST_RUN_FAIL_NAME} = "burner-$run_id-worker-guest-002";
+
+  my $scenario = _write_scenario($tmp, 'container-partial-start.yml', <<"YAML");
+provision:
+  workers:
+    how: container
+    image: example.test/worker:fake
+    count: 2
+    worker: "$^X $fake_worker"
+YAML
+
+  my $output =
+    `$^X $bin run --scenario $scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
+  isnt $?, 0, 'the run fails when a container cannot start';
+
+  my @calls = map { [split /\x00/, $_] } split /\n/, _slurp($engine_log);
+  my @removed = map { $_->[2] }
+    grep { $_->[0] eq 'rm' && $_->[1] eq '-f' && index($_->[2], "burner-$run_id-") == 0 } @calls;
+  is \@removed, ["burner-$run_id-worker-guest-001", "burner-$run_id-worker-guest-002"],
+    'removes both run-owned containers exactly once, including the one that only partially started';
+  my $manifest = _read_json(File::Spec->catfile($tmp, 'runs', $run_id, 'manifest.json'));
+  is $manifest->{status}, 'failed', 'a setup failure remains a failed run after cleanup';
+};
+
 subtest 'network chaos actions drive the engine and record evidence' => sub {
   local $ENV{OVERNET_BURNER_TEST_ENGINE_LOG} = $engine_log;
   local $ENV{OVERNET_BURNER_DOCKER}          = _write_emulating_engine($tmp);
@@ -564,6 +592,8 @@ if ($subcommand eq '--version') {
 if ($subcommand eq 'run') {
   print "emulated-container-id\n";
   exit 1 if $ENV{OVERNET_BURNER_TEST_RUN_FAIL};
+  my $fail_name = $ENV{OVERNET_BURNER_TEST_RUN_FAIL_NAME};
+  exit 1 if defined $fail_name && grep { $_ eq $fail_name } @ARGV;
   exit 0;
 }
 if ($subcommand eq 'exec') {
