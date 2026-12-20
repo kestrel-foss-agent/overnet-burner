@@ -116,6 +116,7 @@ sub _stop {
 
 sub cleanup {
   my ($class, $s) = @_;
+  return 1 unless defined $s->{dir};
   _stop($s) if defined $s->{pid};
   my $private_directory = "$s->{dir}";
   delete $s->{dir};

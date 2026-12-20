@@ -955,3 +955,5 @@ usage:
 USAGE
   return 2;
 }
+
+1;
