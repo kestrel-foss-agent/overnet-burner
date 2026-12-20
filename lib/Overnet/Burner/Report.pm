@@ -89,13 +89,14 @@ sub build {
 
   if (exists $plan->{live_workflow} && $report->{run}{status} eq 'completed') {
     require Overnet::Burner::Workflow::RelayEvidence;
-    @{$report->{run}}{qw(verdict result_class)} = Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $plan->{control});
+    @{$report->{run}}{qw(verdict result_class)} =
+      Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $plan->{control});
     $report->{human_summary} = {
-      headline => "Relay restart: $report->{run}{verdict}.",
+      headline        => "Relay restart: $report->{run}{verdict}.",
       important_notes => ['See workflow-report.json for ordered observations; relay health alone is not a readback.'],
     };
     my $journal_plan = eval { read_json_file(_path($run_dir, 'workflow-plan.json')) };
-    my $proof_id = ref $journal_plan eq 'HASH' ? $journal_plan->{proof_id} : undef;
+    my $proof_id     = ref $journal_plan eq 'HASH' ? $journal_plan->{proof_id} : undef;
     $report->{extensions}{relay_restart} = {
       report   => 'workflow-report.json',
       control  => $plan->{control},

@@ -147,8 +147,10 @@ sub build {
 
   return {
     plan_version => 1,
-    exists $scenario->{live_workflow} ? (live_workflow => $scenario->{live_workflow}, control => $scenario->{control}) : (),
-    scenario     => {
+    exists $scenario->{live_workflow}
+    ? (live_workflow => $scenario->{live_workflow}, control => $scenario->{control})
+    : (),
+    scenario => {
       name => $scenario->{run}{name},
     },
     run => {

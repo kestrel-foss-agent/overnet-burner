@@ -76,7 +76,7 @@ sub _relay_deploy {
 sub lifecycle_steps {
   my ($class, $action) = @_;
   return qw(stop start health) if $action eq 'restart';
-  return qw(start health) if $action eq 'start';
+  return qw(start health)      if $action eq 'start';
   return qw(stop);
 }
 

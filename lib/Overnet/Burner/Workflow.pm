@@ -71,7 +71,7 @@ sub run_file {
 # this is not a callback or module name selectable from a scenario document.
 sub run_prepared {
   my ($class, $plan, $run_dir, $registry, $state) = @_;
-  my @steps    = map {
+  my @steps = map {
     {
       id        => $_->{id},
       operation => $_->{operation},
@@ -84,8 +84,8 @@ sub run_prepared {
     workflow_report_version => 1,
     provider                => $plan->{provider},
     exists $plan->{proof_id} ? (proof_id => $plan->{proof_id}) : (),
-    verdict                 => 'incomplete',
-    steps                   => \@steps,
+    verdict => 'incomplete',
+    steps   => \@steps,
   };
   write_file(File::Spec->catfile($run_dir, 'workflow-plan.json'), json_text($plan));
   _save_report($run_dir, $report);

@@ -43,20 +43,28 @@ sub load_file {
 
 sub _live_workflow {
   my ($config) = @_;
+
   # This first live proof owns every resource it touches. No user endpoint,
   # command, path, workload, or remote provisioning can enter this plan.
   my %allowed = map { $_ => 1 } qw(live_workflow control);
   for my $field (keys %{$config}) {
-    croak "unexpected live workflow field: $field\n" unless $allowed{$field};
+    if (!$allowed{$field}) {
+      croak "unexpected live workflow field: $field\n";
+    }
   }
-  croak "unknown live workflow\n" unless ($config->{live_workflow} // q{}) eq 'relay-restart';
-  my $control = exists $config->{control} ? $config->{control} : 'none';
-  croak "unknown relay restart control\n" unless defined $control && !ref $control && $control =~ /\A(?:none|empty-store|observer-unavailable)\z/mxs;
+  if (($config->{live_workflow} // q{}) ne 'relay-restart') {
+    croak "unknown live workflow\n";
+  }
+  my $control  = exists $config->{control} ? $config->{control} : 'none';
+  my %controls = map { $_ => 1 } qw(none empty-store observer-unavailable);
+  if (!defined $control || ref $control || !$controls{$control}) {
+    croak "unknown relay restart control\n";
+  }
   return {
     live_workflow => 'relay-restart',
     control       => $control,
-    run           => {name => 'relay-restart', duration => 1, seed => 1},
-    topology      => {relays => {count => 1, provider => 'generic-relay'}},
+    run           => {name                    => 'relay-restart', duration => 1, seed => 1},
+    topology      => {relays                  => {count => 1, provider => 'generic-relay'}},
     workload      => {publish_rate_per_second => 0},
   };
 }

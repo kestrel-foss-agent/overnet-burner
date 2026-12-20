@@ -1,6 +1,6 @@
 use strictures 2;
 
-use English qw(-no_match_vars);
+use English    qw(-no_match_vars);
 use File::Temp ();
 use Test2::Mock;
 use Test2::V0;
@@ -11,11 +11,11 @@ use Overnet::Burner::Util qw(json_text read_file read_json_file write_file);
 use Overnet::Burner::Workflow::RelayRestart;
 
 is [Overnet::Burner::TopologyProvider->lifecycle_steps('restart')], [qw(stop start health)], 'restart sequencing';
-is [Overnet::Burner::TopologyProvider->lifecycle_steps('start')], [qw(start health)], 'start includes readiness';
-is [Overnet::Burner::TopologyProvider->lifecycle_steps('stop')], ['stop'], 'stop does not start a relay';
+is [Overnet::Burner::TopologyProvider->lifecycle_steps('start')],   [qw(start health)],      'start includes readiness';
+is [Overnet::Burner::TopologyProvider->lifecycle_steps('stop')],    ['stop'], 'stop does not start a relay';
 
-my $out = File::Temp->newdir;
-my $work = File::Temp->newdir;
+my $out      = File::Temp->newdir;
+my $work     = File::Temp->newdir;
 my $launcher = "$out/trusted.pl";
 write_file($launcher, "# controlled launch fixture\n1;\n");
 local $ENV{OVERNET_BURNER_RELAY_BIN} = $launcher;
@@ -24,18 +24,22 @@ my @launched;
 my @reaps;
 my @signals;
 my $guest = Overnet::Burner::Guest::Exec->new(name => 'local', role => 'relays');
-my $mock = Test2::Mock->new(class => 'Overnet::Burner::Guest::Exec');
-$mock->override(launch => sub {
-  my (undef, %args) = @_;
-  push @launched, \%args;
-  return 42;
-});
+my $mock  = Test2::Mock->new(class => 'Overnet::Burner::Guest::Exec');
+$mock->override(
+  launch => sub {
+    my (undef, %args) = @_;
+    push @launched, \%args;
+    return 42;
+  }
+);
 $mock->override(try_reap => sub { return shift @reaps; });
-$mock->override(signal => sub {
-  my (undef, $pid, $signal) = @_;
-  push @signals, [$pid, $signal];
-  return 1;
-});
+$mock->override(
+  signal => sub {
+    my (undef, $pid, $signal) = @_;
+    push @signals, [$pid, $signal];
+    return 1;
+  }
+);
 
 my $state = {dir => $work, run_dir => "$out", control => 'none', proof_id => 'a' x 64, guest => $guest};
 is Overnet::Burner::Workflow::RelayRestart::_start($state), {pass => 1, generation => 1},
@@ -57,7 +61,7 @@ undef $work;
 ok(Overnet::Burner::Workflow::RelayRestart->cleanup($state), 'discard private copy after refused restart');
 ok(Overnet::Burner::Workflow::RelayRestart->cleanup($state), 'repeat cleanup is harmless');
 
-my $failed_dir = File::Temp->newdir;
+my $failed_dir  = File::Temp->newdir;
 my $failed_path = "$failed_dir";
 write_file("$failed_dir/store", "synthetic fixture\n");
 my $failed = {dir => $failed_dir, pid => 42, guest => $guest};
@@ -65,7 +69,7 @@ undef $failed_dir;
 @reaps = (15);
 like dies { Overnet::Burner::Workflow::RelayRestart->cleanup($failed); }, qr/abnormal\ relay\ shutdown/mxs,
   'preserve shutdown failure';
-ok !-e $failed_path, 'shutdown exception did not strand the private fixture';
+ok !-e $failed_path,       'shutdown exception did not strand the private fixture';
 ok !exists $failed->{pid}, 'abnormal exit was still reaped';
 is $signals[-1], [42, 'TERM'], 'cleanup signaled only the owned child';
 
@@ -78,20 +82,26 @@ ok !exists $exited->{pid}, 'early exit was reaped';
 # Deliver TERM exactly inside the second spawn, before launch returns its
 # handle. The controller's outer handler can safely clean up only afterward.
 for my $interrupt (qw(TERM INT)) {
-  my $interrupted_dir = File::Temp->newdir;
+  my $interrupted_dir  = File::Temp->newdir;
   my $interrupted_path = "$interrupted_dir";
-  my $interrupted = {
-    dir => $interrupted_dir, run_dir => "$out", control => 'none', proof_id => 'b' x 64, guest => $guest,
+  my $interrupted      = {
+    dir      => $interrupted_dir,
+    run_dir  => "$out",
+    control  => 'none',
+    proof_id => 'b' x 64,
+    guest    => $guest,
   };
   undef $interrupted_dir;
   $mock->override(launch => sub { return 42; });
   Overnet::Burner::Workflow::RelayRestart::_start($interrupted);
   @reaps = (0, 15);
   Overnet::Burner::Workflow::RelayRestart::_stop($interrupted);
-  $mock->override(launch => sub {
-    kill $interrupt, $PROCESS_ID;
-    return 42;
-  });
+  $mock->override(
+    launch => sub {
+      kill $interrupt, $PROCESS_ID;
+      return 42;
+    }
+  );
   {
     local $SIG{$interrupt} = sub {
       is $interrupted->{pid}, 42, "$interrupt cleanup sees the newly owned handle";
@@ -106,8 +116,8 @@ for my $interrupt (qw(TERM INT)) {
 }
 
 my $lifecycle = Test2::Mock->new(class => 'Overnet::Burner::Workflow::RelayRestart');
-my $elapsed = 0;
-$lifecycle->override(time => sub { $elapsed += 2; return $elapsed; });
+my $elapsed   = 0;
+$lifecycle->override(time  => sub { $elapsed += 2; return $elapsed; });
 $lifecycle->override(sleep => sub { return; });
 my $hung = {pid => 42, guest => $guest, health => "$out/never-ready"};
 @reaps = ();
