@@ -15,11 +15,18 @@ sub steps {
 sub verdict {
   my ($class, $directory, $control) = @_;
   my @unknown = qw(inconclusive_partial_run resilience);
+  my @names = $class->steps;
+  my $plan = eval { read_json_file("$directory/workflow-plan.json") };
+  return @unknown unless defined $control && $control =~ /\A(?:none|empty-store|observer-unavailable)\z/mxs;
+  my $required = {
+    workflow_version => 1, provider => 'relay-restart', control => $control,
+    steps => [map { {id => $_, operation => $_} } @names],
+  };
+  return @unknown unless json_text($plan) eq json_text($required);
   my $report = eval { read_json_file("$directory/workflow-report.json") };
   return @unknown unless ref $report eq 'HASH' && ($report->{provider} // q{}) eq 'relay-restart';
   my $rows = $report->{steps};
-  return @unknown unless ref $rows eq 'ARRAY';
-  my @names = $class->steps;
+  return @unknown unless ref $rows eq 'ARRAY' && ($report->{workflow_report_version} // 0) eq '1';
   my %expect = (
     start => {generation => 1}, health => {generation => 1}, publish => {accepted => 1, writer_closed => 1},
     'read-before' => {exact_match => 1, eose => 1}, 'restart-stop' => {reaped => 1},

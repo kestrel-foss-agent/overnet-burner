@@ -61,6 +61,12 @@ for my $case (
   is main('report', '--run-dir', $bundle, '--relay-proof'), $exit,
     'verify the allowlisted CI bundle with neither live services nor the original run directory';
   if ($control eq 'none') {
+    my $original_plan = read_file("$bundle/workflow-plan.json");
+    my $broken_plan = read_json_file("$bundle/workflow-plan.json");
+    $broken_plan->{steps} = [];
+    write_file("$bundle/workflow-plan.json", json_text($broken_plan));
+    isnt main('report', '--run-dir', $bundle, '--relay-proof'), 0, 'reject a passed journal paired with an empty required plan';
+    write_file("$bundle/workflow-plan.json", $original_plan);
     my $good = read_file("$dir/workflow-report.json");
     write_file("$dir/workflow-report.json", json_text({provider => 'relay-restart', verdict => 'passed', steps => []}));
     is main('report', '--run-dir', $dir), 0, 'can regenerate with a damaged observation journal';
