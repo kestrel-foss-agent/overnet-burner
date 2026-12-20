@@ -473,7 +473,7 @@ sub _run {
   my $scenario_path;
   my $runs_dir = 'runs';
   my $run_id;
-  my $runner_name = 'noop';
+  my $runner_name;
   my $legacy_random;
   my $random_scenario;
   my $seed;
@@ -578,6 +578,8 @@ sub _run {
   }
 
   my $scenario = Overnet::Burner::Config->load_file($scenario_path);
+  $runner_name //= exists $scenario->{live_workflow} ? 'rex-local-workers' : 'noop';
+  die "live workflows require rex-local-workers\n" if exists $scenario->{live_workflow} && $runner_name ne 'rex-local-workers';
   my $ledger   = Overnet::Burner::RunLedger->create(
     scenario      => $scenario,
     scenario_path => $scenario_path,
@@ -643,6 +645,11 @@ sub _run {
   checked_print(\*STDOUT, "completed run: $ledger->{run_dir}\n");
   checked_print(\*STDOUT, "wrote report: $report_path\n");
 
+  if (exists $scenario->{live_workflow}) {
+    my $verdict = read_json_file($report_path)->{run}{verdict};
+    checked_print(\*STDOUT, "relay restart: $verdict\n");
+    return $verdict eq 'resilience_passed' ? 0 : 1;
+  }
   return 0;
 }
 

@@ -169,6 +169,12 @@ prove -r xt/author/
 
 This code was developed in part with AI tooling such as Claude Code and Codex. We want to be upfront about that.
 
+## Functional recovery test
+
+To rehearse durable relay recovery with a real writer and fresh reader, see
+[the relay restart scenario](docs/relay-restart.md). The run distinguishes an
+answered query that lost its record from a reader that never verified it.
+
 ## License
 
 See [LICENSE](LICENSE).

@@ -1,0 +1,84 @@
+use strictures 2;
+use Test2::V0;
+
+use Cwd qw(abs_path);
+use File::Temp qw(tempdir);
+use FindBin;
+
+use Overnet::Burner::Util qw(json_text read_file read_json_file write_file);
+
+my $root = abs_path("$FindBin::Bin/..");
+my $tmp = tempdir(CLEANUP => 1);
+my $runs = $ENV{OVERNET_BURNER_RELAY_RESULTS} // "$tmp/runs";
+my $relay = $ENV{OVERNET_BURNER_RELAY_BIN} // "$root/../relay-perl/bin/overnet-relay.pl";
+if (!-f $relay) {
+  bail_out('required reference relay is missing') if $ENV{OVERNET_BURNER_REQUIRE_RELAY};
+  plan skip_all => 'requires an overnet-perl checkout; see docs/relay-restart.md';
+}
+local $ENV{OVERNET_BURNER_RELAY_BIN} = $relay;
+
+# Invoke the actual CLI entry point in-process so coverage instruments the
+# controller too. The fixture still launches independent real relay processes.
+require "$root/bin/overnet-burner";
+my $source = read_file("$root/scenarios/relay-restart.yml");
+for my $case (
+  [none => 'passed', 'resilience_passed', 0],
+  ['empty-store' => 'failed', 'resilience_failed', 1],
+  ['observer-unavailable' => 'incomplete', 'inconclusive_partial_run', 1],
+) {
+  my ($control, $verdict, $run_verdict, $exit) = @{$case};
+  my $input = "$tmp/$control.yml";
+  write_file($input, $source . "control: $control\n");
+  is main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', $control), $exit, "$control CLI status";
+  my $dir = "$runs/$control";
+  my $report = read_json_file("$dir/workflow-report.json");
+  is $report->{verdict}, $verdict, "$control workflow verdict";
+  my $steps = $report->{steps};
+  is [map { $_->{id} } @{$steps}],
+    [qw(start health publish read-before restart-stop restart-start restart-health read-after release)], 'required order';
+  is [map { $_->{status} } @{$steps}[0 .. 6]], [('passed') x 7], 'real seed, baseline and restart observed';
+  is $steps->[2]{evidence}, {accepted => 1, writer_closed => 1}, 'acknowledgement and stopped writer';
+  is $steps->[3]{evidence}, {exact_match => 1, eose => 1}, 'known record was readable before restart';
+  is $steps->[4]{evidence}{reaped}, 1, 'original relay exited';
+  is $steps->[6]{evidence}{generation}, 2, 'fresh replacement reached readiness';
+  if ($control eq 'observer-unavailable') {
+    is $steps->[7]{reason}, 'no_observation', 'absent observer is not a negative finding';
+    ok !exists $steps->[7]{evidence}, 'no invented zero when no observation completed';
+  } else {
+    is $steps->[7]{evidence}, {exact_match => $exit ? 0 : 1, eose => 1}, 'completed post-restart query and match';
+  }
+  is read_json_file("$dir/relay-cleanup.json"), {owned_processes => 0, private_fixture_removed => 1},
+    'private resources cleaned even after a stopped workflow';
+  like read_json_file("$dir/relay-build.json")->{launcher_sha256}, qr/\A[0-9a-f]{64}\z/mxs, 'tested launcher identified';
+  is read_json_file("$dir/report.json")->{run}{verdict}, $run_verdict, 'top-level verdict agrees';
+  is main('report', '--run-dir', $dir), 0, 'regenerate report from retained evidence';
+  is read_json_file("$dir/report.json")->{run}{verdict}, $run_verdict, 'replay does not require a live fixture';
+  if ($control eq 'none') {
+    my $good = read_file("$dir/workflow-report.json");
+    write_file("$dir/workflow-report.json", json_text({provider => 'relay-restart', verdict => 'passed', steps => []}));
+    is main('report', '--run-dir', $dir), 0, 'can regenerate with a damaged observation journal';
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'bare passed cannot prove recovery';
+    write_file("$dir/workflow-report.json", $good);
+    is main('report', '--run-dir', $dir), 0, 'restore the original retained report';
+  }
+  unlike json_text($report), qr/synthetic\ relay\ recovery|ws:\/\/|BEGIN\ PRIVATE/mxs, 'public evidence is redacted';
+}
+
+my $input = "$tmp/bad.yml";
+write_file($input, $source . "target: ws://example.invalid\n");
+isnt main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', 'external'), 0, 'reject unowned targets';
+ok !-e "$runs/external", 'validation precedes setup';
+write_file($input, $source . "control: typo\n");
+isnt main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', 'typo'), 0, 'reject unknown control';
+isnt main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir', $runs, '--run-id', 'noop', '--runner',
+  'noop'), 0, 'noop cannot prove a restart';
+
+{
+  local $ENV{OVERNET_BURNER_RELAY_BIN} = "$tmp/absent-relay";
+  is main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir', $runs, '--run-id', 'no-launcher'), 1,
+    'missing executable fails the run';
+  is read_json_file("$runs/no-launcher/report.json")->{run}{verdict}, 'orchestration_failed', 'not a product failure';
+  is read_json_file("$runs/no-launcher/workflow-report.json")->{steps}[0]{reason}, 'provider_error', 'lifecycle error retained';
+}
+
+done_testing;

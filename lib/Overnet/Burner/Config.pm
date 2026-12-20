@@ -30,6 +30,24 @@ sub load_file {
   if (!defined $config) {
     $config = {};
   }
+  if (ref $config eq 'HASH' && exists $config->{live_workflow}) {
+    # This first live proof owns every resource it touches. No user endpoint,
+    # command, path, workload, or remote provisioning can enter this plan.
+    my %allowed = map { $_ => 1 } qw(live_workflow control);
+    for my $field (keys %{$config}) {
+      croak "unexpected live workflow field: $field\n" unless $allowed{$field};
+    }
+    croak "unknown live workflow\n" unless ($config->{live_workflow} // q{}) eq 'relay-restart';
+    my $control = $config->{control} // 'none';
+    croak "unknown relay restart control\n" unless $control =~ /\A(?:none|empty-store|observer-unavailable)\z/mxs;
+    $config = {
+      live_workflow => 'relay-restart',
+      control       => $control,
+      run           => {name => 'relay-restart', duration => 1, seed => 1},
+      topology      => {relays => {count => 1, provider => 'generic-relay'}},
+      workload      => {publish_rate_per_second => 0},
+    };
+  }
   $config = $class->normalize($config);
   $class->validate($config);
 

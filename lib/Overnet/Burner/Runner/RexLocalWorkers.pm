@@ -18,6 +18,7 @@ use Time::HiRes qw(sleep time);
 
 use Overnet::Burner::ContainerEngine;
 use Overnet::Burner::Guest::Container;
+use Overnet::Burner::TopologyProvider;
 use Overnet::Burner::Util qw(json_text read_json_file);
 
 our $VERSION = '0.001';
@@ -138,6 +139,9 @@ sub _container_guests {
 sub teardown_on_signal {
   my ($self) = @_;
 
+  if ($self->{relay_recovery}) {
+    Overnet::Burner::Workflow::RelayRestart->cleanup($self->{relay_recovery});
+  }
   # Called from a signal handler: TERM/KILL and reap every worker process still
   # running, then destroy every constructed guest, so a Ctrl-C or kill leaves no
   # orphaned worker, container, virtual machine, or per-run network. Reaping the
@@ -181,6 +185,13 @@ sub observe {
 
   $self->SUPER::observe;
 
+  if (exists $self->{plan}{live_workflow}) {
+    require Overnet::Burner::Workflow::RelayRestart;
+    $self->{relay_recovery} = {
+      run_dir => $self->{run_dir}, guest => $self->_relay_guest_for('relay-001'), control => $self->{plan}{control},
+    };
+    return Overnet::Burner::Workflow::RelayRestart->run($self->{relay_recovery});
+  }
   my $chaos_hooks = $self->_resolve_chaos_hooks;
 
   my @actors = $self->_worker_actors;
@@ -527,10 +538,7 @@ sub _execute_chaos_hook {
 
   $self->_record_chaos_event(%base, status => 'started');
 
-  my @steps =
-      $hook->{action} eq 'restart' ? qw(stop start health)
-    : $hook->{action} eq 'start'   ? qw(start health)
-    :                                qw(stop);
+  my @steps = Overnet::Burner::TopologyProvider->lifecycle_steps($hook->{action});
   my $ok = eval {
     for my $step (@steps) {
       $self->_run_topology_provider_command(

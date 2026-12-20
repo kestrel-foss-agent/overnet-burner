@@ -130,9 +130,25 @@ jobs:
           echo "OVERNET_BURNER_TEST_VIRTUAL_IMAGE=$HOME/images/debian-12-genericcloud-amd64.qcow2" >> "$GITHUB_ENV"
 
       - name: Run tests
+        env:
+          OVERNET_BURNER_REQUIRE_RELAY: '1'
+          OVERNET_BURNER_RELAY_RESULTS: ${{ runner.temp }}/relay-recovery
         run: |
           prove -r -l -v t/
           prove -r -l -v xt/author/
+
+      - name: Retain relay restart evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-recovery-${{ matrix.perl }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/relay-recovery/*/report.json
+            ${{ runner.temp }}/relay-recovery/*/workflow-plan.json
+            ${{ runner.temp }}/relay-recovery/*/workflow-report.json
+            ${{ runner.temp }}/relay-recovery/*/relay-build.json
+            ${{ runner.temp }}/relay-recovery/*/relay-cleanup.json
 
   adversary-regression:
     runs-on: ubuntu-latest

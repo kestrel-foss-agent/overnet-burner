@@ -236,3 +236,10 @@ xt/author/mutation.t
 xt/author/perlcritic.t
 xt/author/pod-coverage.t
 xt/author/pod-syntax.t
+docs/relay-restart.md
+lib/Overnet/Burner/Workflow/RelayClient.pm
+lib/Overnet/Burner/Workflow/RelayEvidence.pm
+lib/Overnet/Burner/Workflow/RelayRestart.pm
+scenarios/relay-restart.yml
+t/relay-client-evidence.t
+t/relay-restart.t
