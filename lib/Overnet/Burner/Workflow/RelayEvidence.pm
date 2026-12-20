@@ -16,7 +16,8 @@ sub verdict {
   my ($class, $directory, $control) = @_;
   my @unknown = qw(inconclusive_partial_run resilience);
   my ($plan, $report, $build, $cleanup) = map {
-    eval { read_json_file("$directory/$_") }
+    # A failed read must occupy its slot, not shift the subsequent artifacts.
+    scalar eval { read_json_file("$directory/$_") }
   } qw(workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json);
   my @names = $class->steps;
   my $proof_id = _plan_id($plan, $control, \@names);

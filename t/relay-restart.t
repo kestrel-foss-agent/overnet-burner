@@ -134,6 +134,8 @@ isnt(main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir'
   local $ENV{OVERNET_BURNER_RELAY_BIN} = "$tmp/absent-relay";
   is(main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir', $runs, '--run-id', 'no-launcher'), 1,
     'missing executable fails the run');
+  ok !-e "$runs/no-launcher/relay-build.json", 'a missing launcher produces no misleading build fingerprint';
+  ok -f "$runs/no-launcher/relay-cleanup.json", 'cleanup evidence is still retained if no build ran';
   is read_json_file("$runs/no-launcher/report.json")->{run}{verdict}, 'orchestration_failed', 'not a product failure';
   is read_json_file("$runs/no-launcher/workflow-report.json")->{steps}[0]{reason}, 'provider_error', 'lifecycle error retained';
 }
