@@ -22,6 +22,20 @@ local $ENV{OVERNET_BURNER_RELAY_BIN} = $relay;
 # controller too. The fixture still launches independent real relay processes.
 require "$root/bin/overnet-burner";
 my $source = read_file("$root/scenarios/relay-restart.yml");
+# Creation alone records the origin. A second run with the same display ID
+# still has a different identity, even before either run produces evidence.
+my $init_case = "$root/scenarios/relay-restart.yml";
+for my $case_dir (qw(first second)) {
+  is(main('init-run', '--scenario', $init_case, '--runs-dir', "$tmp/$case_dir", '--run-id', 'none'),
+    0, 'initialize without starting a relay');
+}
+my $first_origin = read_json_file("$tmp/first/none/relay-origin.json");
+my $first_manifest = read_json_file("$tmp/first/none/manifest.json");
+my $second_origin = read_json_file("$tmp/second/none/relay-origin.json");
+is $first_origin, $first_manifest->{relay_proof}, 'the initialized manifest records the exported origin independently';
+ok !-e "$tmp/first/none/workflow-report.json", 'no scenario observation exists at creation';
+isnt $first_origin->{proof_id}, $second_origin->{proof_id}, 'identical human names do not share a proof identity';
+
 for my $case (
   [none                   => 'passed',     'resilience_passed',        0],
   ['empty-store'          => 'failed',     'resilience_failed',        1],
@@ -59,13 +73,13 @@ for my $case (
   is(main('report', '--run-dir', $dir), 0, 'regenerate report from retained evidence');
   is read_json_file("$dir/report.json")->{run}{verdict}, $run_verdict, 'replay does not require a live fixture';
   my $bundle = tempdir(CLEANUP => 1);
-  for my $file (qw(report.json workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json)) {
+  for my $file (qw(relay-origin.json report.json workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json)) {
     copy("$dir/$file", "$bundle/$file") or die "copy proof artifact: $!";
   }
   is(main('report', '--run-dir', $bundle, '--relay-proof'),
     $exit, 'verify the allowlisted CI bundle with neither live services nor the original run directory');
   if ($control eq 'none') {
-    for my $artifact (qw(relay-build.json relay-cleanup.json workflow-plan.json workflow-report.json report.json)) {
+    for my $artifact (qw(relay-origin.json relay-build.json relay-cleanup.json workflow-plan.json workflow-report.json report.json)) {
       my $source_ok = read_file("$bundle/$artifact");
       my $fresh     = read_json_file("$bundle/$artifact");
       if ($artifact eq 'report.json') {
@@ -77,6 +91,28 @@ for my $case (
       isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, "reject mixed-run $artifact");
       write_file("$bundle/$artifact", $source_ok);
     }
+    my $origin_path = "$bundle/relay-origin.json";
+    rename $origin_path, "$tmp/retained-origin.json" or die "move disposable origin: $!";
+    isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, 'export replay fails closed without its original origin');
+    rename "$tmp/retained-origin.json", $origin_path or die "restore disposable origin: $!";
+
+    my $manifest_path = "$dir/manifest.json";
+    my $saved_manifest = read_file($manifest_path);
+    my $bad_manifest = read_json_file($manifest_path);
+    delete $bad_manifest->{relay_proof}{proof_id};
+    write_file($manifest_path, json_text($bad_manifest));
+    is(main('report', '--run-dir', $dir), 0, 'report can describe an incomplete proof');
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run',
+      'complete observations cannot replace the missing manifest identity';
+    $bad_manifest->{relay_proof} = $second_origin;
+    write_file($manifest_path, json_text($bad_manifest));
+    is(main('report', '--run-dir', $dir), 0, 'report can describe a mismatched origin');
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run',
+      'independently recorded evidence must match the manifest';
+    write_file($manifest_path, $saved_manifest);
+    is(main('report', '--run-dir', $dir), 0, 'restore original manifest and result');
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'resilience_passed', 'matching origin restores the verified result';
+
     my $top_level = read_json_file("$bundle/report.json");
     $top_level->{run}{result_class} = 'orchestration';
     write_file("$bundle/report.json", json_text($top_level));

@@ -34,8 +34,11 @@ sub run {
     'read-after'     => [check  => \&Overnet::Burner::Workflow::RelayClient::read_record, [qw(eose exact_match)]],
     release          => [action => \&_stop,                                               ['reaped']],
   );
-  $s->{dir}      = File::Temp->newdir;
-  $s->{proof_id} = sha256_hex("$s->{dir}");
+  $s->{proof_id} = Overnet::Burner::Workflow::RelayEvidence->original_id($s->{origin}, $s->{run_id}, $s->{control});
+  if (!defined $s->{proof_id}) {
+    croak "relay proof identity was not recorded at run creation\n";
+  }
+  $s->{dir} = File::Temp->newdir;
   my $plan = {
     workflow_version => 1,
     provider         => 'relay-restart',

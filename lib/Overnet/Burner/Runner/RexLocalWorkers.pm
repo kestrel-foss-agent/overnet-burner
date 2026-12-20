@@ -188,10 +188,13 @@ sub observe {
 
   if (exists $self->{plan}{live_workflow}) {
     require Overnet::Burner::Workflow::RelayRestart;
+    my $manifest = read_json_file(File::Spec->catfile($self->{run_dir}, 'manifest.json'));
     $self->{relay_recovery} = {
       run_dir => $self->{run_dir},
       guest   => $self->_relay_guest_for('relay-001'),
       control => $self->{plan}{control},
+      origin  => $manifest->{relay_proof},
+      run_id  => $manifest->{run_id},
     };
     return Overnet::Burner::Workflow::RelayRestart->run($self->{relay_recovery});
   }

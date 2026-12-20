@@ -5,11 +5,13 @@ use Moo;
 
 use Carp           qw(croak);
 use Cwd            qw(getcwd);
+use Digest::SHA    qw(sha256_hex);
 use English        qw(-no_match_vars);
 use File::Basename qw(dirname);
 use File::Copy     qw(copy);
 use File::Path     qw(make_path);
 use File::Spec;
+use File::Temp    ();
 use IPC::Open3    qw(open3);
 use JSON          ();
 use POSIX         qw(strftime uname);
@@ -106,7 +108,20 @@ sub create {
     : _rex_version(),
   };
 
+  if (exists $scenario->{live_workflow}) {
+    my $nonce = File::Temp->newdir;
+    $manifest->{relay_proof} = {
+      run_id   => $run_id,
+      control  => $scenario->{control},
+      proof_id => sha256_hex("$nonce"),
+    };
+  }
   write_file(File::Spec->catfile($run_dir, 'manifest.json'), json_text($manifest),);
+
+  # Retain only the identity for export, not host details from the manifest.
+  if (exists $manifest->{relay_proof}) {
+    write_file(File::Spec->catfile($run_dir, 'relay-origin.json'), json_text($manifest->{relay_proof}));
+  }
 
   return $class->new(
     run_id  => $run_id,

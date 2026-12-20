@@ -70,11 +70,16 @@ After downloading the CI artifact, point Burner at a case directory:
 bin/overnet-burner report --run-dir ./none --relay-proof
 ```
 
-Each artifact carries a common proof ID so a mix-up across runs cannot
-produce a pass. This is consistency checking, not a signed attestation.
-The read-only mode recomputes the recovery conclusion from the five
-allowlisted files above; it does not need the relay, live run ledger, logs,
-or original filesystem. It prints the replayed verdict and exits zero only
+At creation, before the relay starts, Burner records a fresh proof ID in
+the original manifest. It also writes `relay-origin.json` as a minimal
+export of that identity without the manifest’s host details. Report
+regeneration checks observations against the original manifest; exported
+replay uses `relay-origin.json`, not an ID derived from observations. An
+absent or inconsistent origin cannot establish a passing result. This is
+consistency checking against a trusted origin, not a signed attestation.
+
+The read-only mode uses that origin and the five result files above. It
+does not need the relay, full manifest, logs, or original filesystem. It prints the replayed verdict and exits zero only
 for a proven pass agreeing with the completed run. Without this flag,
 regenerating the full report still requires the original run directory.
 

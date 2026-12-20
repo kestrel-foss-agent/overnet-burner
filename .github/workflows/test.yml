@@ -144,6 +144,7 @@ jobs:
           name: relay-recovery-${{ matrix.perl }}
           if-no-files-found: warn
           path: |
+            ${{ runner.temp }}/relay-recovery/*/relay-origin.json
             ${{ runner.temp }}/relay-recovery/*/report.json
             ${{ runner.temp }}/relay-recovery/*/workflow-plan.json
             ${{ runner.temp }}/relay-recovery/*/workflow-report.json

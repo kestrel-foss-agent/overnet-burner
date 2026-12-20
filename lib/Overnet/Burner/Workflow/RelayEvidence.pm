@@ -12,15 +12,33 @@ sub steps {
   return ('start', 'health', 'publish', 'read-before', (map {"restart-$_"} @restart), 'read-after', 'release');
 }
 
+sub original_id {
+  my ($class, $origin, $run_id, $control) = @_;
+
+  if (ref $origin ne 'HASH') {
+    return;
+  }
+  my $proof_id = $origin->{proof_id} // q{};
+  if ( $proof_id !~ /\A[0-9a-f]{64}\z/mxs
+    || ($origin->{run_id}  // q{}) ne ($run_id  // q{})
+    || ($origin->{control} // q{}) ne ($control // q{})) {
+    return;
+  }
+  return $proof_id;
+}
+
 sub verdict {
-  my ($class, $directory, $control) = @_;
-  my @unknown = qw(inconclusive_partial_run resilience);
+  my ($class, $directory, $run_id, $control, $origin) = @_;
+  my @unknown  = qw(inconclusive_partial_run resilience);
+  my $proof_id = $class->original_id($origin, $run_id, $control);
+  if (!defined $proof_id) {
+    return @unknown;
+  }
   my ($plan, $report, $build, $cleanup) =
     map { _optional_artifact("$directory/$_") }
     qw(workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json);
-  my @names    = $class->steps;
-  my $proof_id = _plan_id($plan, $control, \@names);
-  if (!defined $proof_id) {
+  my @names = $class->steps;
+  if (!_matches_plan($plan, $control, $proof_id, \@names)) {
     return @unknown;
   }
   if (json_text($cleanup) ne json_text({proof_id => $proof_id, owned_processes => 0, private_fixture_removed => 1})) {
@@ -77,14 +95,13 @@ sub _optional_artifact {
   return $read ? $artifact : undef;
 }
 
-sub _plan_id {
-  my ($plan, $control, $names) = @_;
+sub _matches_plan {
+  my ($plan, $control, $proof_id, $names) = @_;
   if (ref $plan ne 'HASH') {
     return;
   }
-  my $proof_id = $plan->{proof_id} // q{};
   my %controls = map { $_ => 1 } qw(none empty-store observer-unavailable);
-  if ($proof_id !~ /\A[0-9a-f]{64}\z/mxs || !defined $control || !$controls{$control}) {
+  if (!$controls{$control // q{}}) {
     return;
   }
   my $required = {
@@ -94,7 +111,7 @@ sub _plan_id {
     proof_id         => $proof_id,
     steps            => [map { {id => $_, operation => $_} } @{$names}],
   };
-  return json_text($plan) eq json_text($required) ? $proof_id : undef;
+  return json_text($plan) eq json_text($required);
 }
 
 sub _same_build {
@@ -172,7 +189,7 @@ Version 0.001.
 =head1 SYNOPSIS
 
   my ($verdict, $classification) =
-    Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $control);
+    Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $run_id, $control, $original_identity);
 
 =head1 DESCRIPTION
 
@@ -184,6 +201,10 @@ classifying a completed run. No live client is needed to rebuild the report.
 =head2 steps
 
 Required operations, including the normal provider restart sequence.
+
+=head2 original_id
+
+Return a valid proof ID bound to the expected run and control.
 
 =head2 verdict
 

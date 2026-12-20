@@ -681,15 +681,16 @@ sub _report {
 
   if ($relay_proof) {
     require Overnet::Burner::Workflow::RelayEvidence;
-    my $plan = read_json_file("$run_dir/workflow-plan.json");
-    my $report = read_json_file("$run_dir/report.json");
-    my $run    = $report->{run};
-    my $proof  = $report->{extensions}{relay_restart} || {};
+    my $origin   = read_json_file("$run_dir/relay-origin.json");
+    my $report   = read_json_file("$run_dir/report.json");
+    my $run      = $report->{run};
+    my $proof    = $report->{extensions}{relay_restart} || {};
+    my $id       = $run->{id}        // q{};
+    my $control  = $proof->{control} // q{};
+    my $proof_id = Overnet::Burner::Workflow::RelayEvidence->original_id($origin, $id, $control);
     die "not a completed relay-restart proof bundle\n"
-      unless ($plan->{provider} // q{}) eq 'relay-restart' && ($run->{status} // q{}) eq 'completed'
-      && ($proof->{proof_id} // q{}) eq ($plan->{proof_id} // q{})
-      && ($proof->{control} // q{}) eq ($plan->{control} // q{});
-    my ($verdict, $class) = Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $plan->{control});
+      unless defined $proof_id && $proof_id eq ($proof->{proof_id} // q{}) && ($run->{status} // q{}) eq 'completed';
+    my ($verdict, $class) = Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $id, $control, $origin);
     checked_print(\*STDOUT, "replayed relay proof: $verdict\n");
     return 1 unless ($report->{report_version} // 0) eq '1' && ($proof->{report} // q{}) eq 'workflow-report.json';
     return $verdict eq 'resilience_passed' && $verdict eq ($run->{verdict} // q{})

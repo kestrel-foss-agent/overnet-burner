@@ -151,6 +151,9 @@ like dies { Overnet::Burner::Workflow::RelayRestart::_stop($unreaped); }, qr/was
   'both shutdown deadlines can expire without manufacturing reap evidence';
 is $unreaped->{pid}, 42, 'an unreaped child is still owned for subsequent cleanup';
 
+like dies { Overnet::Burner::Workflow::RelayRestart->run({control => 'none', run_dir => "$out"}); },
+  qr/identity\ was\ not\ recorded/mxs, 'an absent creation identity blocks the workflow before launching a relay';
+
 my $ordered = Test2::Mock->new(class => 'Overnet::Burner::Workflow');
 $ordered->override(run_prepared => sub { die "cannot save initial evidence\n"; });
 my $cleanup_attempted = 0;
@@ -158,7 +161,9 @@ $lifecycle->override(cleanup => sub {
   $cleanup_attempted++;
   die "fixture cleanup also failed\n";
 });
-like dies { Overnet::Burner::Workflow::RelayRestart->run({control => 'none', run_dir => "$out"}); },
+my $origin = {run_id => 'lifecycle', control => 'none', proof_id => 'd' x 64};
+my $state_with_origin = {control => 'none', run_dir => "$out", run_id => 'lifecycle', origin => $origin};
+like dies { Overnet::Burner::Workflow::RelayRestart->run($state_with_origin); },
   qr/cannot\ save\ initial\ evidence/mxs, 'cleanup errors cannot overwrite the original run error';
 is $cleanup_attempted, 1, 'fixture cleanup is attempted after a journal error';
 
