@@ -32,7 +32,12 @@ sub verdict {
     return @unknown unless ref $row eq 'HASH' && ($row->{operation} // q{}) eq $name;
     if (($row->{status} // q{}) eq 'failed') {
       return ('orchestration_failed', 'orchestration') if ($row->{reason} // q{}) eq 'provider_error';
-      return ('resilience_failed', 'resilience');
+      # Preserve the explicit failure in the stage journal. Only a completed
+      # negative read AFTER every positive baseline/restart step is loss.
+      return qw(resilience_failed resilience)
+        if $name eq 'read-after' && ($row->{reason} // q{}) eq 'condition_not_met'
+        && json_text($row->{evidence}) eq json_text({eose => 1, exact_match => 0});
+      return @unknown;
     }
     return @unknown unless ($row->{status} // q{}) eq 'passed' && json_text($row->{evidence}) eq json_text($expect{$name});
   }

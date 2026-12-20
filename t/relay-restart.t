@@ -3,6 +3,7 @@ use Test2::V0;
 
 use Cwd qw(abs_path);
 use File::Temp qw(tempdir);
+use File::Copy qw(copy);
 use FindBin;
 
 use Overnet::Burner::Util qw(json_text read_file read_json_file write_file);
@@ -53,11 +54,33 @@ for my $case (
   is read_json_file("$dir/report.json")->{run}{verdict}, $run_verdict, 'top-level verdict agrees';
   is main('report', '--run-dir', $dir), 0, 'regenerate report from retained evidence';
   is read_json_file("$dir/report.json")->{run}{verdict}, $run_verdict, 'replay does not require a live fixture';
+  my $bundle = tempdir(CLEANUP => 1);
+  for my $file (qw(report.json workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json)) {
+    copy("$dir/$file", "$bundle/$file") or die "copy proof artifact: $!";
+  }
+  is main('report', '--run-dir', $bundle, '--relay-proof'), $exit,
+    'verify the allowlisted CI bundle with neither live services nor the original run directory';
   if ($control eq 'none') {
     my $good = read_file("$dir/workflow-report.json");
     write_file("$dir/workflow-report.json", json_text({provider => 'relay-restart', verdict => 'passed', steps => []}));
     is main('report', '--run-dir', $dir), 0, 'can regenerate with a damaged observation journal';
     is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'bare passed cannot prove recovery';
+    my $baseline = read_json_file("$bundle/workflow-report.json");
+    $baseline->{verdict} = 'failed';
+    $baseline->{steps}[2]{status} = 'failed';
+    $baseline->{steps}[2]{reason} = 'condition_not_met';
+    $baseline->{steps}[2]{evidence}{accepted} = 0;
+    write_file("$dir/workflow-report.json", json_text($baseline));
+    is main('report', '--run-dir', $dir), 0, 'rebuild a rejected baseline';
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run',
+      'failed initial publish was observed but cannot prove lost recovery data';
+    my $miss = read_json_file("$bundle/workflow-report.json");
+    $miss->{steps}[7]{status} = 'failed';
+    $miss->{steps}[7]{reason} = 'condition_not_met';
+    $miss->{steps}[7]{evidence} = {exact_match => 0};
+    write_file("$dir/workflow-report.json", json_text($miss));
+    is main('report', '--run-dir', $dir), 0, 'rebuild an unsubstantiated failure';
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'missing EOSE is not data loss';
     write_file("$dir/workflow-report.json", $good);
     is main('report', '--run-dir', $dir), 0, 'restore the original retained report';
   }

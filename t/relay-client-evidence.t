@@ -42,7 +42,14 @@ $mock->override(publish => sub {
 });
 is Overnet::Burner::Workflow::RelayClient::publish_record($state), {pass => 0, accepted => 0, writer_closed => 1},
   'an explicit refusal is different from an absent acknowledgement';
+$feed = sub { my ($sid) = @_; $handlers{eose}->($sid); };
+$mock->override(close => sub { die "CLOSE rejected after EOSE\n"; });
+is Overnet::Burner::Workflow::RelayClient::read_record($state), {pass => 0, eose => 1, exact_match => 0},
+  'empty EOSE is still an observed failure when subscription teardown fails';
+$feed = sub { my ($sid) = @_; $handlers{event}->($sid, $expected); $handlers{eose}->($sid); };
 $mock->override(disconnect => sub { die "close failed\n" });
+is Overnet::Burner::Workflow::RelayClient::read_record($state), {pass => 1, eose => 1, exact_match => 1},
+  'completed positive readback also survives reader teardown errors';
 is scalar Overnet::Burner::Workflow::RelayClient::publish_record($state), undef,
   'no proof of a stopped writer when close fails';
 

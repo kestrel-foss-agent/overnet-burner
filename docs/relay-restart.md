@@ -44,6 +44,11 @@ the copied file and a new run ID. Both controls must return nonzero:
 
 A normal pass is `resilience_passed`. A provider exception, such as a launcher
 that cannot start, is `orchestration_failed`, not evidence of lost records.
+A refused initial write or missing initial record remains an explicit failed
+baseline in the journal; the recovery conclusion is inconclusive because
+there was no known durable starting point. A completed post-restart query is
+not undone by a later reader disconnect error. The writer, unlike the readers,
+must disconnect successfully before any restart.
 All non-passing outcomes return nonzero from **run**. The **report** command
 rebuilds the result and reports whether report generation succeeded.
 
@@ -58,6 +63,18 @@ key, raw record, relay log, nor raw store is included in these artifacts.
 For repeatable comparisons also pin the Burner and overnet-perl source
 revisions and dependencies. In CI the real CLI test uses the reference
 checkout; the test never substitutes a fake relay.
+
+After downloading the CI artifact, point Burner at a case directory:
+
+```sh
+bin/overnet-burner report --run-dir ./none --relay-proof
+```
+
+This read-only mode recomputes the recovery conclusion from the five
+allowlisted files above; it does not need the relay, live run ledger, logs,
+or original filesystem. It prints the replayed verdict and exits zero only
+for a proven pass agreeing with the completed run. Without this flag,
+regenerating the full report still requires the original run directory.
 
 This proves one synthetic immutable record across a **graceful process
 restart**. It is not a crash/power-loss, multi-host, community-move or

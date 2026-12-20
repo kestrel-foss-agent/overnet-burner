@@ -63,7 +63,8 @@ sub read_record {
   my $sid = "recovery-$s->{generation}";
   my $event = $s->{expected};
   my $expected = json_text($event->to_hash);
-  my $match = _session($s, sub {
+  my $match;
+  _session($s, sub {
     my ($client) = @_;
     my $cv = AnyEvent->condvar;
     my $seen = 0;
@@ -75,7 +76,12 @@ sub read_record {
     });
     $client->on(eose => sub {
       my ($sub) = @_;
-      $cv->send($seen) if $sub eq $sid && !$cv->ready;
+      if ($sub eq $sid && !$cv->ready) {
+        # Freeze the observation before best-effort reader teardown. A CLOSE
+        # error cannot turn an already observed empty query into no observation.
+        $match = $seen;
+        $cv->send(1);
+      }
     });
     # Negative control: the healthy second-generation relay stays running.
     # Disconnect only the fresh observer before issuing its request.
@@ -83,9 +89,9 @@ sub read_record {
       return;
     }
     $client->subscribe($sid, Net::Nostr::Filter->new(ids => [$event->id]));
-    my $observed = $cv->recv;
+    $cv->recv;
     $client->close($sid);
-    return $observed;
+    return 1;
   });
   return unless defined $match;
   return {pass => $match, eose => 1, exact_match => $match};

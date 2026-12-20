@@ -134,8 +134,9 @@ my @COMMANDS = (
     summary  => 'Regenerate report.json for a completed run.',
     synopsis => 'Regenerate report.json for a completed run directory by aggregating its metric streams and '
       . 'judging them against the scenario thresholds.',
-    usage   => 'overnet-burner report --run-dir DIR',
-    options => [['--run-dir DIR', 'the run directory to report on (required)'],],
+    usage   => 'overnet-burner report --run-dir DIR [--relay-proof]',
+    options => [['--run-dir DIR', 'the run directory to report on (required)'],
+      ['--relay-proof', 'verify only the retained recovery evidence; nonzero unless proven']],
   },
   {
     name     => 'compare',
@@ -666,9 +667,9 @@ sub _workflow {
 
 sub _report {
   my @args = @_;
-  my $run_dir;
+  my ($run_dir, $relay_proof);
 
-  GetOptionsFromArray(\@args, 'run-dir=s' => \$run_dir,)
+  GetOptionsFromArray(\@args, 'run-dir=s' => \$run_dir, 'relay-proof' => \$relay_proof,)
     or return _usage();
 
   if (!$run_dir) {
@@ -678,6 +679,16 @@ sub _report {
     die "unexpected arguments: @args\n";
   }
 
+  if ($relay_proof) {
+    require Overnet::Burner::Workflow::RelayEvidence;
+    my $plan = read_json_file("$run_dir/workflow-plan.json");
+    my $run  = read_json_file("$run_dir/report.json")->{run};
+    die "not a completed relay-restart proof bundle\n"
+      unless ($plan->{provider} // q{}) eq 'relay-restart' && ($run->{status} // q{}) eq 'completed';
+    my ($verdict) = Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $plan->{control});
+    checked_print(\*STDOUT, "replayed relay proof: $verdict\n");
+    return $verdict eq 'resilience_passed' && $verdict eq ($run->{verdict} // q{}) ? 0 : 1;
+  }
   my $path = _write_run_report($run_dir);
   checked_print(\*STDOUT, "wrote report: $path\n");
 
