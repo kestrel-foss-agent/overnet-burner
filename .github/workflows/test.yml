@@ -83,6 +83,22 @@ jobs:
           cpanm --local-lib ~/perl5 --notest ../overnet-perl-style
           echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
 
+      - name: Diagnose Perl style for the relay recovery change
+        if: github.event_name == 'pull_request' && matrix.perl == '5.40'
+        run: |
+          files=(
+            bin/overnet-burner
+            lib/Overnet/Burner/{Config,Plan,Report,TopologyProvider,Workflow}.pm
+            lib/Overnet/Burner/Runner/RexLocalWorkers.pm
+            lib/Overnet/Burner/Workflow/{RelayClient,RelayEvidence,RelayRestart}.pm
+            t/relay-{client-evidence,restart,restart-lifecycle}.t
+          )
+          for file in "${files[@]}"; do
+            perltidy -pro=.perltidyrc -st "$file" > "$RUNNER_TEMP/burner-tidied"
+            diff -u --label "a/$file" --label "b/$file" "$file" "$RUNNER_TEMP/burner-tidied" || test "$?" -eq 1
+          done
+          perlcritic --profile .perlcriticrc --severity 1 --only "${files[@]}" || true
+
       - name: Enable localhost sshd for connect-transport tests
         run: |
           sudo systemctl start ssh || sudo service ssh start || {

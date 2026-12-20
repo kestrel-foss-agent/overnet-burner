@@ -77,29 +77,47 @@ ok !exists $exited->{pid}, 'early exit was reaped';
 
 # Deliver TERM exactly inside the second spawn, before launch returns its
 # handle. The controller's outer handler can safely clean up only afterward.
-my $interrupted_dir = File::Temp->newdir;
-my $interrupted_path = "$interrupted_dir";
-my $interrupted = {
-  dir => $interrupted_dir, run_dir => "$out", control => 'none', proof_id => 'b' x 64, guest => $guest,
-};
-undef $interrupted_dir;
-Overnet::Burner::Workflow::RelayRestart::_start($interrupted);
-@reaps = (0, 15);
-Overnet::Burner::Workflow::RelayRestart::_stop($interrupted);
-$mock->override(launch => sub {
-  kill 'TERM', $PROCESS_ID;
-  return 42;
-});
-{
-  local $SIG{TERM} = sub {
-    is $interrupted->{pid}, 42, 'TERM cleanup sees the newly owned handle';
-    like dies { Overnet::Burner::Workflow::RelayRestart->cleanup($interrupted); }, qr/abnormal\ relay\ shutdown/mxs,
-      'interrupted cleanup reports child shutdown error';
-    die "controlled TERM exit\n";
+for my $interrupt (qw(TERM INT)) {
+  my $interrupted_dir = File::Temp->newdir;
+  my $interrupted_path = "$interrupted_dir";
+  my $interrupted = {
+    dir => $interrupted_dir, run_dir => "$out", control => 'none', proof_id => 'b' x 64, guest => $guest,
   };
-  like dies { Overnet::Burner::Workflow::RelayRestart::_start($interrupted); }, qr/controlled\ TERM\ exit/mxs,
-    'pending interruption is delivered after spawn';
+  undef $interrupted_dir;
+  $mock->override(launch => sub { return 42; });
+  Overnet::Burner::Workflow::RelayRestart::_start($interrupted);
+  @reaps = (0, 15);
+  Overnet::Burner::Workflow::RelayRestart::_stop($interrupted);
+  $mock->override(launch => sub {
+    kill $interrupt, $PROCESS_ID;
+    return 42;
+  });
+  {
+    local $SIG{$interrupt} = sub {
+      is $interrupted->{pid}, 42, "$interrupt cleanup sees the newly owned handle";
+      like dies { Overnet::Burner::Workflow::RelayRestart->cleanup($interrupted); }, qr/abnormal\ relay\ shutdown/mxs,
+        'interrupted cleanup reports child shutdown error';
+      die "controlled interrupt exit\n";
+    };
+    like dies { Overnet::Burner::Workflow::RelayRestart::_start($interrupted); }, qr/controlled\ interrupt\ exit/mxs,
+      "$interrupt is delivered after spawn";
+  }
+  ok !-e $interrupted_path, "$interrupt does not strand a staged launcher, store or logs";
 }
-ok !-e $interrupted_path, 'interrupt does not strand a staged launcher, store or logs';
+
+my $lifecycle = Test2::Mock->new(class => 'Overnet::Burner::Workflow::RelayRestart');
+my $elapsed = 0;
+$lifecycle->override(time => sub { $elapsed += 2; return $elapsed; });
+$lifecycle->override(sleep => sub { return; });
+my $hung = {pid => 42, guest => $guest, health => "$out/never-ready"};
+@reaps = ();
+like dies { Overnet::Burner::Workflow::RelayRestart::_health($hung); }, qr/did\ not\ become\ ready/mxs,
+  'missing readiness is bounded rather than mistaken for startup';
+is $hung->{pid}, 42, 'timeout preserves the handle for cleanup';
+@reaps = (undef, undef, 9);
+like dies { Overnet::Burner::Workflow::RelayRestart::_stop($hung); }, qr/abnormal\ relay\ shutdown/mxs,
+  'escalated shutdown never counts as a graceful restart';
+is [@signals[-2 .. -1]], [[42, 'TERM'], [42, 'KILL']], 'bounded stop escalates only the owned child';
+ok !exists $hung->{pid}, 'forced exit is reaped even though graceful restart failed';
 
 done_testing;

@@ -1,4 +1,5 @@
 use strictures 2;
+use English qw(-no_match_vars);
 use Test2::Mock;
 use Test2::V0;
 
@@ -54,5 +55,12 @@ is Overnet::Burner::Workflow::RelayClient::publish_record($state), {pass => 0, a
 $mock->override(disconnect => sub { die "close failed\n"; });
 is scalar Overnet::Burner::Workflow::RelayClient::publish_record($state), undef,
   'no proof of a stopped writer when close fails';
+
+$mock->override(connect => sub {
+  kill 'ALRM', $PROCESS_ID;
+  return 1;
+});
+is scalar Overnet::Burner::Workflow::RelayClient::read_record($state), undef,
+  'client deadline interrupts connection and is not a negative observation';
 
 done_testing;

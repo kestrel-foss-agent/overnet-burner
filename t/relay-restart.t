@@ -83,6 +83,24 @@ for my $case (
     write_file("$bundle/workflow-report.json", json_text($journal));
     isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, 'reject contradictory observed status and reason');
     copy("$dir/workflow-report.json", "$bundle/workflow-report.json") or die "restore journal: $!";
+    my @corrupt_artifacts = (
+      ['workflow-plan.json', sub { return []; }, 'nonmapping plan'],
+      ['workflow-report.json', sub { return []; }, 'nonmapping journal'],
+      ['relay-cleanup.json', sub { return []; }, 'nonmapping cleanup'],
+      ['relay-build.json', sub { return []; }, 'nonmapping build'],
+      ['relay-build.json', sub { $_[0]->{launchers}[1] = 'f' x 64; return $_[0]; }, 'different second launcher'],
+      ['workflow-report.json', sub { $_[0]->{steps}[0] = []; return $_[0]; }, 'nonmapping journal step'],
+      ['workflow-report.json', sub { $_[0]->{steps}[0]{kind} = 'check'; return $_[0]; }, 'contradictory step kind'],
+      ['workflow-report.json', sub { $_[0]->{steps}[5]{evidence}{generation} = 1; return $_[0]; },
+        'wrong generation on completed restart'],
+    );
+    for my $case (@corrupt_artifacts) {
+      my ($file, $corrupt, $label) = @{$case};
+      my $original = read_file("$bundle/$file");
+      write_file("$bundle/$file", json_text($corrupt->(read_json_file("$bundle/$file"))));
+      isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, "reject $label");
+      write_file("$bundle/$file", $original);
+    }
     my $original_plan = read_file("$bundle/workflow-plan.json");
     my $broken_plan = read_json_file("$bundle/workflow-plan.json");
     $broken_plan->{steps} = [];
