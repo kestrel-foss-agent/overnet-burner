@@ -1,5 +1,6 @@
 use strictures 2;
 
+use English qw(-no_match_vars);
 use File::Temp ();
 use Test2::Mock;
 use Test2::V0;
@@ -53,8 +54,8 @@ is scalar(@launched), 1, 'changed implementation never launched';
 my $build = read_json_file("$out/relay-build.json");
 isnt $build->{launchers}[0], $build->{launchers}[1], 'both inspected fingerprints retained';
 undef $work;
-ok Overnet::Burner::Workflow::RelayRestart->cleanup($state), 'discard private copy after refused restart';
-ok Overnet::Burner::Workflow::RelayRestart->cleanup($state), 'repeat cleanup is harmless';
+ok(Overnet::Burner::Workflow::RelayRestart->cleanup($state), 'discard private copy after refused restart');
+ok(Overnet::Burner::Workflow::RelayRestart->cleanup($state), 'repeat cleanup is harmless');
 
 my $failed_dir = File::Temp->newdir;
 my $failed_path = "$failed_dir";
@@ -73,5 +74,32 @@ my $exited = {pid => 42, guest => $guest};
 like dies { Overnet::Burner::Workflow::RelayRestart::_health($exited); }, qr/did\ not\ become\ ready/mxs,
   'child exiting before readiness is not a successful start';
 ok !exists $exited->{pid}, 'early exit was reaped';
+
+# Deliver TERM exactly inside the second spawn, before launch returns its
+# handle. The controller's outer handler can safely clean up only afterward.
+my $interrupted_dir = File::Temp->newdir;
+my $interrupted_path = "$interrupted_dir";
+my $interrupted = {
+  dir => $interrupted_dir, run_dir => "$out", control => 'none', proof_id => 'b' x 64, guest => $guest,
+};
+undef $interrupted_dir;
+Overnet::Burner::Workflow::RelayRestart::_start($interrupted);
+@reaps = (0, 15);
+Overnet::Burner::Workflow::RelayRestart::_stop($interrupted);
+$mock->override(launch => sub {
+  kill 'TERM', $PROCESS_ID;
+  return 42;
+});
+{
+  local $SIG{TERM} = sub {
+    is $interrupted->{pid}, 42, 'TERM cleanup sees the newly owned handle';
+    like dies { Overnet::Burner::Workflow::RelayRestart->cleanup($interrupted); }, qr/abnormal\ relay\ shutdown/mxs,
+      'interrupted cleanup reports child shutdown error';
+    die "controlled TERM exit\n";
+  };
+  like dies { Overnet::Burner::Workflow::RelayRestart::_start($interrupted); }, qr/controlled\ TERM\ exit/mxs,
+    'pending interruption is delivered after spawn';
+}
+ok !-e $interrupted_path, 'interrupt does not strand a staged launcher, store or logs';
 
 done_testing;

@@ -73,6 +73,11 @@ for my $case (
       isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, "reject mixed-run $artifact");
       write_file("$bundle/$artifact", $source_ok);
     }
+    my $top_level = read_json_file("$bundle/report.json");
+    $top_level->{run}{result_class} = 'orchestration';
+    write_file("$bundle/report.json", json_text($top_level));
+    isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, 'replayed classification must agree with top level');
+    copy("$dir/report.json", "$bundle/report.json") or die "restore report: $!";
     my $journal = read_json_file("$bundle/workflow-report.json");
     $journal->{steps}[3]{reason} = 'not_reached';
     write_file("$bundle/workflow-report.json", json_text($journal));
