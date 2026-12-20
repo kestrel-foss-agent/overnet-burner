@@ -96,7 +96,8 @@ sub build {
       headline        => "Relay restart: $report->{run}{verdict}.",
       important_notes => ['See workflow-report.json for ordered observations; relay health alone is not a readback.'],
     };
-    my $proof_id = Overnet::Burner::Workflow::RelayEvidence->original_id($origin, $manifest->{run_id}, $plan->{control});
+    my $proof_id =
+      Overnet::Burner::Workflow::RelayEvidence->original_id($origin, $manifest->{run_id}, $plan->{control});
     $report->{extensions}{relay_restart} = {
       report   => 'workflow-report.json',
       control  => $plan->{control},
