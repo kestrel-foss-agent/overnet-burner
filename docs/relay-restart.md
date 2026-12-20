@@ -56,8 +56,8 @@ rebuilds the result and reports whether report generation succeeded.
 
 `report.json` is the top-level result. `workflow-plan.json` and
 `workflow-report.json` record the planned stages, observed numeric evidence
-and any steps never reached. `relay-build.json` identifies the exact launcher
-bytes (not a digest of its entire dependency tree), Perl and client version.
+and any steps never reached. `relay-build.json` records and compares the launcher fingerprints at both starts
+(and checks again at readiness), identifying the observed launcher bytes (not a digest of its entire dependency tree), Perl and client version.
 `relay-cleanup.json` is written after private fixture cleanup. Neither private
 key, raw record, relay log, nor raw store is included in these artifacts.
 For repeatable comparisons also pin the Burner and overnet-perl source
@@ -70,7 +70,9 @@ After downloading the CI artifact, point Burner at a case directory:
 bin/overnet-burner report --run-dir ./none --relay-proof
 ```
 
-This read-only mode recomputes the recovery conclusion from the five
+Each artifact carries a common proof ID so a mix-up across runs cannot
+produce a pass. This is consistency checking, not a signed attestation.
+The read-only mode recomputes the recovery conclusion from the five
 allowlisted files above; it does not need the relay, live run ledger, logs,
 or original filesystem. It prints the replayed verdict and exits zero only
 for a proven pass agreeing with the completed run. Without this flag,

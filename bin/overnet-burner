@@ -682,9 +682,13 @@ sub _report {
   if ($relay_proof) {
     require Overnet::Burner::Workflow::RelayEvidence;
     my $plan = read_json_file("$run_dir/workflow-plan.json");
-    my $run  = read_json_file("$run_dir/report.json")->{run};
+    my $report = read_json_file("$run_dir/report.json");
+    my $run    = $report->{run};
+    my $proof  = $report->{extensions}{relay_restart} || {};
     die "not a completed relay-restart proof bundle\n"
-      unless ($plan->{provider} // q{}) eq 'relay-restart' && ($run->{status} // q{}) eq 'completed';
+      unless ($plan->{provider} // q{}) eq 'relay-restart' && ($run->{status} // q{}) eq 'completed'
+      && ($proof->{proof_id} // q{}) eq ($plan->{proof_id} // q{})
+      && ($proof->{control} // q{}) eq ($plan->{control} // q{});
     my ($verdict) = Overnet::Burner::Workflow::RelayEvidence->verdict($run_dir, $plan->{control});
     checked_print(\*STDOUT, "replayed relay proof: $verdict\n");
     return $verdict eq 'resilience_passed' && $verdict eq ($run->{verdict} // q{}) ? 0 : 1;

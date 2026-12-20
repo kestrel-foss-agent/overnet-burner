@@ -243,3 +243,4 @@ lib/Overnet/Burner/Workflow/RelayRestart.pm
 scenarios/relay-restart.yml
 t/relay-client-evidence.t
 t/relay-restart.t
+t/relay-restart-lifecycle.t

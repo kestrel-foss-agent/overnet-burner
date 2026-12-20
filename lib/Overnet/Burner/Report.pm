@@ -94,7 +94,12 @@ sub build {
       headline => "Relay restart: $report->{run}{verdict}.",
       important_notes => ['See workflow-report.json for ordered observations; relay health alone is not a readback.'],
     };
-    $report->{extensions}{relay_restart} = {report => 'workflow-report.json', control => $plan->{control}};
+    my $journal_plan = eval { read_json_file(_path($run_dir, 'workflow-plan.json')) } || {};
+    $report->{extensions}{relay_restart} = {
+      report   => 'workflow-report.json',
+      control  => $plan->{control},
+      proof_id => $journal_plan->{proof_id},
+    };
   }
   return $report;
 }

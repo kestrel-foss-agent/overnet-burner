@@ -3,14 +3,15 @@ package Overnet::Burner::Workflow::RelayClient;
 use strictures 2;
 
 use AnyEvent;
-use English qw(-no_match_vars);
-use JSON ();
 use Net::Nostr::Client;
 use Net::Nostr::Filter;
 use Overnet::Burner::Worker;
 use Overnet::Burner::Util qw(json_text);
 
 our $VERSION = '0.001';
+
+my $CLIENT_DEADLINE_SECONDS = 8;
+my $CLOSE_DEADLINE_SECONDS  = 2;
 
 # A fresh single-endpoint client with no reconnection, local cache or fallback.
 # Bound connect, I/O and disconnect; return no observation on transport failure.
@@ -20,12 +21,12 @@ sub _session {
   my $result;
   local $SIG{ALRM} = sub { die "relay client deadline\n" };
   my $ok = eval {
-    alarm 8;
+    alarm $CLIENT_DEADLINE_SECONDS;
     $client->connect($s->{url});
     $result = $operation->($client);
     1;
   };
-  my $closed = eval { alarm 2; $client->disconnect; 1; };
+  my $closed = eval { alarm $CLOSE_DEADLINE_SECONDS; $client->disconnect; 1; };
   alarm 0;
   return unless $ok && $closed;
   return $result;

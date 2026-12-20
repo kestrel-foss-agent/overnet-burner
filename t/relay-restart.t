@@ -30,7 +30,7 @@ for my $case (
   my ($control, $verdict, $run_verdict, $exit) = @{$case};
   my $input = "$tmp/$control.yml";
   write_file($input, $source . "control: $control\n");
-  is main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', $control), $exit, "$control CLI status";
+  is(main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', $control), $exit, "$control CLI status");
   my $dir = "$runs/$control";
   my $report = read_json_file("$dir/workflow-report.json");
   is $report->{verdict}, $verdict, "$control workflow verdict";
@@ -48,28 +48,45 @@ for my $case (
   } else {
     is $steps->[7]{evidence}, {exact_match => $exit ? 0 : 1, eose => 1}, 'completed post-restart query and match';
   }
-  is read_json_file("$dir/relay-cleanup.json"), {owned_processes => 0, private_fixture_removed => 1},
+  is read_json_file("$dir/relay-cleanup.json"), {proof_id => $report->{proof_id}, owned_processes => 0, private_fixture_removed => 1},
     'private resources cleaned even after a stopped workflow';
   like read_json_file("$dir/relay-build.json")->{launcher_sha256}, qr/\A[0-9a-f]{64}\z/mxs, 'tested launcher identified';
   is read_json_file("$dir/report.json")->{run}{verdict}, $run_verdict, 'top-level verdict agrees';
-  is main('report', '--run-dir', $dir), 0, 'regenerate report from retained evidence';
+  is(main('report', '--run-dir', $dir), 0, 'regenerate report from retained evidence');
   is read_json_file("$dir/report.json")->{run}{verdict}, $run_verdict, 'replay does not require a live fixture';
   my $bundle = tempdir(CLEANUP => 1);
   for my $file (qw(report.json workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json)) {
     copy("$dir/$file", "$bundle/$file") or die "copy proof artifact: $!";
   }
-  is main('report', '--run-dir', $bundle, '--relay-proof'), $exit,
-    'verify the allowlisted CI bundle with neither live services nor the original run directory';
+  is(main('report', '--run-dir', $bundle, '--relay-proof'), $exit,
+    'verify the allowlisted CI bundle with neither live services nor the original run directory');
   if ($control eq 'none') {
+    for my $artifact (qw(relay-build.json relay-cleanup.json workflow-plan.json workflow-report.json report.json)) {
+      my $source_ok = read_file("$bundle/$artifact");
+      my $fresh = read_json_file("$bundle/$artifact");
+      if ($artifact eq 'report.json') {
+        $fresh->{extensions}{relay_restart}{proof_id} = 'b' x 64;
+      } else {
+        $fresh->{proof_id} = 'b' x 64;
+      }
+      write_file("$bundle/$artifact", json_text($fresh));
+      isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, "reject mixed-run $artifact");
+      write_file("$bundle/$artifact", $source_ok);
+    }
+    my $journal = read_json_file("$bundle/workflow-report.json");
+    $journal->{steps}[3]{reason} = 'not_reached';
+    write_file("$bundle/workflow-report.json", json_text($journal));
+    isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, 'reject contradictory observed status and reason');
+    copy("$dir/workflow-report.json", "$bundle/workflow-report.json") or die "restore journal: $!";
     my $original_plan = read_file("$bundle/workflow-plan.json");
     my $broken_plan = read_json_file("$bundle/workflow-plan.json");
     $broken_plan->{steps} = [];
     write_file("$bundle/workflow-plan.json", json_text($broken_plan));
-    isnt main('report', '--run-dir', $bundle, '--relay-proof'), 0, 'reject a passed journal paired with an empty required plan';
+    isnt(main('report', '--run-dir', $bundle, '--relay-proof'), 0, 'reject a passed journal paired with an empty required plan');
     write_file("$bundle/workflow-plan.json", $original_plan);
     my $good = read_file("$dir/workflow-report.json");
     write_file("$dir/workflow-report.json", json_text({provider => 'relay-restart', verdict => 'passed', steps => []}));
-    is main('report', '--run-dir', $dir), 0, 'can regenerate with a damaged observation journal';
+    is(main('report', '--run-dir', $dir), 0, 'can regenerate with a damaged observation journal');
     is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'bare passed cannot prove recovery';
     my $baseline = read_json_file("$bundle/workflow-report.json");
     $baseline->{verdict} = 'failed';
@@ -77,7 +94,7 @@ for my $case (
     $baseline->{steps}[2]{reason} = 'condition_not_met';
     $baseline->{steps}[2]{evidence}{accepted} = 0;
     write_file("$dir/workflow-report.json", json_text($baseline));
-    is main('report', '--run-dir', $dir), 0, 'rebuild a rejected baseline';
+    is(main('report', '--run-dir', $dir), 0, 'rebuild a rejected baseline');
     is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run',
       'failed initial publish was observed but cannot prove lost recovery data';
     my $miss = read_json_file("$bundle/workflow-report.json");
@@ -85,27 +102,33 @@ for my $case (
     $miss->{steps}[7]{reason} = 'condition_not_met';
     $miss->{steps}[7]{evidence} = {exact_match => 0};
     write_file("$dir/workflow-report.json", json_text($miss));
-    is main('report', '--run-dir', $dir), 0, 'rebuild an unsubstantiated failure';
+    is(main('report', '--run-dir', $dir), 0, 'rebuild an unsubstantiated failure');
     is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'missing EOSE is not data loss';
     write_file("$dir/workflow-report.json", $good);
-    is main('report', '--run-dir', $dir), 0, 'restore the original retained report';
+    is(main('report', '--run-dir', $dir), 0, 'restore the original retained report');
   }
   unlike json_text($report), qr/synthetic\ relay\ recovery|ws:\/\/|BEGIN\ PRIVATE/mxs, 'public evidence is redacted';
 }
 
 my $input = "$tmp/bad.yml";
 write_file($input, $source . "target: ws://example.invalid\n");
-isnt main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', 'external'), 0, 'reject unowned targets';
+isnt(main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', 'external'), 0, 'reject unowned targets');
 ok !-e "$runs/external", 'validation precedes setup';
+for my $suffix ("control: null\n", "control: ~\n", "---\ncontrol: empty-store\n", "---\nnull\n") {
+  write_file($input, $source . $suffix);
+  isnt(main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', 'invalid-doc'), 0,
+    'reject null control or trailing document');
+  ok !-e "$runs/invalid-doc", 'document rejected before run setup';
+}
 write_file($input, $source . "control: typo\n");
-isnt main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', 'typo'), 0, 'reject unknown control';
-isnt main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir', $runs, '--run-id', 'noop', '--runner',
-  'noop'), 0, 'noop cannot prove a restart';
+isnt(main('run', '--scenario', $input, '--runs-dir', $runs, '--run-id', 'typo'), 0, 'reject unknown control');
+isnt(main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir', $runs, '--run-id', 'noop', '--runner',
+  'noop'), 0, 'noop cannot prove a restart');
 
 {
   local $ENV{OVERNET_BURNER_RELAY_BIN} = "$tmp/absent-relay";
-  is main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir', $runs, '--run-id', 'no-launcher'), 1,
-    'missing executable fails the run';
+  is(main('run', '--scenario', "$root/scenarios/relay-restart.yml", '--runs-dir', $runs, '--run-id', 'no-launcher'), 1,
+    'missing executable fails the run');
   is read_json_file("$runs/no-launcher/report.json")->{run}{verdict}, 'orchestration_failed', 'not a product failure';
   is read_json_file("$runs/no-launcher/workflow-report.json")->{steps}[0]{reason}, 'provider_error', 'lifecycle error retained';
 }

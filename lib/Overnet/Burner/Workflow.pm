@@ -83,6 +83,7 @@ sub run_prepared {
   my $report = {
     workflow_report_version => 1,
     provider                => $plan->{provider},
+    exists $plan->{proof_id} ? (proof_id => $plan->{proof_id}) : (),
     verdict                 => 'incomplete',
     steps                   => \@steps,
   };

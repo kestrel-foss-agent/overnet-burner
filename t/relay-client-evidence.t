@@ -34,14 +34,6 @@ $feed = sub {
 };
 is scalar Overnet::Burner::Workflow::RelayClient::read_record($state), undef,
   'even a matching delivery does not complete a stored query without EOSE';
-$mock->override(publish => sub {
-  my (undef, $event) = @_;
-  $handlers{ok}->('other-id', 1);
-  $handlers{ok}->($event->id, 0);
-  $handlers{ok}->($event->id, 1);
-});
-is Overnet::Burner::Workflow::RelayClient::publish_record($state), {pass => 0, accepted => 0, writer_closed => 1},
-  'an explicit refusal is different from an absent acknowledgement';
 $feed = sub { my ($sid) = @_; $handlers{eose}->($sid); };
 $mock->override(close => sub { die "CLOSE rejected after EOSE\n"; });
 is Overnet::Burner::Workflow::RelayClient::read_record($state), {pass => 0, eose => 1, exact_match => 0},
@@ -50,6 +42,16 @@ $feed = sub { my ($sid) = @_; $handlers{event}->($sid, $expected); $handlers{eos
 $mock->override(disconnect => sub { die "close failed\n" });
 is Overnet::Burner::Workflow::RelayClient::read_record($state), {pass => 1, eose => 1, exact_match => 1},
   'completed positive readback also survives reader teardown errors';
+$mock->override(publish => sub {
+  my (undef, $event) = @_;
+  $handlers{ok}->('other-id', 1);
+  $handlers{ok}->($event->id, 0);
+  $handlers{ok}->($event->id, 1);
+});
+$mock->override(disconnect => sub { return 1; });
+is Overnet::Burner::Workflow::RelayClient::publish_record($state), {pass => 0, accepted => 0, writer_closed => 1},
+  'an explicit refusal is different from an absent acknowledgement';
+$mock->override(disconnect => sub { die "close failed\n"; });
 is scalar Overnet::Burner::Workflow::RelayClient::publish_record($state), undef,
   'no proof of a stopped writer when close fails';
 

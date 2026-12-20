@@ -4,12 +4,13 @@ use strictures 2;
 
 use Carp          qw(croak);
 use Cwd           qw(abs_path);
-use Digest::SHA   qw(sha256_hex);
+use Digest::SHA qw(sha256_hex);
 use English       qw(-no_match_vars);
-use File::Spec;
+use File::Basename qw(dirname);
+use File::Path qw(remove_tree);
 use File::Temp    ();
-use FindBin;
-use IO::Socket::INET;
+use FindBin ();
+use IO::Socket::INET ();
 use Time::HiRes   qw(sleep time);
 
 use Overnet::Burner::Workflow::RelayEvidence;
@@ -33,17 +34,28 @@ sub run {
     'read-after' => [check => \&Overnet::Burner::Workflow::RelayClient::read_record, [qw(eose exact_match)]],
     release => [action => \&_stop, ['reaped']],
   );
-  my $plan = {workflow_version => 1, provider => 'relay-restart', control => $s->{control},
-    steps => [map { {id => $_, operation => $_} } @names]};
   $s->{dir} = File::Temp->newdir;
+  $s->{proof_id} = sha256_hex("$s->{dir}");
+  my $plan = {
+    workflow_version => 1,
+    provider         => 'relay-restart',
+    control          => $s->{control},
+    proof_id         => $s->{proof_id},
+    steps            => [map { {id => $_, operation => $_} } @names],
+  };
   my $ok = eval {
     Overnet::Burner::Workflow->run_prepared($plan, $s->{run_dir}, \%registry, $s);
     1;
   };
   my $error = $EVAL_ERROR;
-  $class->cleanup($s);
-  write_file("$s->{run_dir}/relay-cleanup.json", json_text({owned_processes => 0, private_fixture_removed => 1}));
+  my $cleaned = eval { $class->cleanup($s); 1; };
+  my $cleanup_error = $EVAL_ERROR;
   croak $error unless $ok;
+  croak $cleanup_error unless $cleaned;
+  write_file(
+    "$s->{run_dir}/relay-cleanup.json",
+    json_text({proof_id => $s->{proof_id}, owned_processes => 0, private_fixture_removed => 1}),
+  );
   return 1;
 }
 
@@ -59,22 +71,58 @@ sub _start {
     close $socket or croak 'close local reservation';
     $s->{url} = "ws://127.0.0.1:$s->{port}";
     $s->{store} = "$s->{dir}/store";
-    write_file("$s->{run_dir}/relay-build.json", json_text({
-      launcher_sha256 => sha256_hex(read_file($s->{bin})), perl_version => "$PERL_VERSION",
+  }
+  my $source = read_file($s->{bin});
+  my $fingerprint = sha256_hex($source);
+  push @{$s->{fingerprints}}, $fingerprint;
+  write_file(
+    "$s->{run_dir}/relay-build.json",
+    json_text({
+      proof_id      => $s->{proof_id},
+      launcher_sha256 => $s->{fingerprints}[0],
+      launchers     => $s->{fingerprints},
+      perl_version  => "$PERL_VERSION",
       client_version => $Net::Nostr::Client::VERSION,
-    }));
-  } elsif ($s->{control} eq 'empty-store') {
+    }),
+  );
+  croak 'launcher changed between starts' if $fingerprint ne $s->{fingerprints}[0];
+  if ($s->{generation} && $s->{control} eq 'empty-store') {
     # Change only the disposable run's file, after the first child was reaped.
     rename $s->{store}, "$s->{dir}/withheld" or croak 'cannot isolate seeded fixture';
   }
   $s->{generation}++;
   $s->{health} = "$s->{dir}/health-$s->{generation}";
-  my @argv = ($EXECUTABLE_NAME, $s->{bin}, '--host', '127.0.0.1', '--port', $s->{port},
+  # Run the bytes just fingerprinted, not a second read of a mutable path.
+  my $launcher = "$s->{dir}/launcher-$s->{generation}.pl";
+  write_file($launcher, $source);
+  my $bin_dir = dirname($s->{bin});
+  my $perl_lib = join q{:}, "$bin_dir/../lib", "$bin_dir/../../core-perl/lib", $ENV{PERL5LIB} // q{};
+  my @argv = ($EXECUTABLE_NAME, $launcher, '--host', '127.0.0.1', '--port', $s->{port},
     '--store-file', $s->{store}, '--health-file', $s->{health});
   # Guest::Exec launches a shell. exec makes its waitable child the actual
   # relay; no process discovery, process-name matching, or pidfiles.
   my $command = 'exec ' . join q{ }, map { my $v = $_; $v =~ s/'/'"'"'/gmxs; "'$v'" } @argv;
-  $s->{pid} = $s->{guest}->launch(command => $command, stdout => "$s->{dir}/stdout", stderr => "$s->{dir}/stderr");
+  my $pending;
+  my ($int, $term) = @SIG{qw(INT TERM)};
+  {
+    # Do not let cleanup race the narrow fork-to-handle handoff.
+    local $SIG{INT} = sub { $pending = 'INT'; };
+    local $SIG{TERM} = sub { $pending = 'TERM'; };
+    $s->{pid} = $s->{guest}->launch(
+      command => $command,
+      env     => {PERL5LIB => $perl_lib},
+      stdout  => "$s->{dir}/stdout",
+      stderr  => "$s->{dir}/stderr",
+    );
+  }
+  if (defined $pending) {
+    my $previous = $pending eq 'INT' ? $int : $term;
+    if (ref $previous eq 'CODE') {
+      $previous->($pending);
+    } else {
+      kill $pending, $PROCESS_ID;
+    }
+  }
   return {pass => 1, generation => $s->{generation}};
 }
 
@@ -87,6 +135,8 @@ sub _health {
       last;
     }
     if (-s $s->{health} && (read_json_file($s->{health})->{status} // q{}) eq 'ready') {
+      croak 'launcher changed during startup'
+        if sha256_hex(read_file($s->{bin})) ne $s->{fingerprints}[-1];
       return {pass => 1, generation => $s->{generation}};
     }
     sleep 0.05;
@@ -117,9 +167,15 @@ sub _stop {
 sub cleanup {
   my ($class, $s) = @_;
   return 1 unless defined $s->{dir};
-  _stop($s) if defined $s->{pid};
+  my $stopped = eval {
+    _stop($s) if defined $s->{pid};
+    1;
+  };
+  my $shutdown_error = $EVAL_ERROR;
   my $private_directory = "$s->{dir}";
+  remove_tree($private_directory, {safe => 1});
   delete $s->{dir};
+  croak $shutdown_error unless $stopped;
   croak 'private fixture not removed' if -e $private_directory;
   return 1;
 }
