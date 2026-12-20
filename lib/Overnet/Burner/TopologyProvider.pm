@@ -73,6 +73,13 @@ sub _relay_deploy {
   return \%result;
 }
 
+sub lifecycle_steps {
+  my ($class, $action) = @_;
+  return qw(stop start health) if $action eq 'restart';
+  return qw(start health)      if $action eq 'start';
+  return qw(stop);
+}
+
 sub relay_actor_descriptor {
   my ($class, $provider) = @_;
 
@@ -149,6 +156,10 @@ Version 0.001.
 =head1 SUBROUTINES/METHODS
 
 =head2 from_relay_config
+
+=head2 lifecycle_steps
+
+Ordered provider operations for an already validated lifecycle action.
 
 =head2 relay_actor_descriptor
 

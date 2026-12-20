@@ -18,22 +18,55 @@ sub load_file {
 
   my $text = read_file($path);
 
-  my $config;
+  my @documents;
   my $loaded = eval {
-    $config = YAML::PP->new(boolean => 'perl', schema => ['Core'],)->load_string($text);
+    @documents = YAML::PP->new(boolean => 'perl', schema => ['Core'],)->load_string($text);
     1;
   };
   if (!$loaded) {
     croak "$path: $EVAL_ERROR";
   }
 
+  croak "expected a single scenario document\n" if @documents > 1;
+  my $config = $documents[0];
   if (!defined $config) {
     $config = {};
+  }
+  if (ref $config eq 'HASH' && exists $config->{live_workflow}) {
+    $config = _live_workflow($config);
   }
   $config = $class->normalize($config);
   $class->validate($config);
 
   return $config;
+}
+
+sub _live_workflow {
+  my ($config) = @_;
+
+  # This first live proof owns every resource it touches. No user endpoint,
+  # command, path, workload, or remote provisioning can enter this plan.
+  my %allowed = map { $_ => 1 } qw(live_workflow control);
+  for my $field (keys %{$config}) {
+    if (!$allowed{$field}) {
+      croak "unexpected live workflow field: $field\n";
+    }
+  }
+  if (($config->{live_workflow} // q{}) ne 'relay-restart') {
+    croak "unknown live workflow\n";
+  }
+  my $control  = exists $config->{control} ? $config->{control} : 'none';
+  my %controls = map { $_ => 1 } qw(none empty-store observer-unavailable);
+  if (!defined $control || ref $control || !$controls{$control}) {
+    croak "unknown relay restart control\n";
+  }
+  return {
+    live_workflow => 'relay-restart',
+    control       => $control,
+    run           => {name                    => 'relay-restart', duration => 1, seed => 1},
+    topology      => {relays                  => {count => 1, provider => 'generic-relay'}},
+    workload      => {publish_rate_per_second => 0},
+  };
 }
 
 sub normalize {

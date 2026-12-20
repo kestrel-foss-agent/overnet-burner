@@ -64,8 +64,14 @@ sub run_file {
   my ($class, $path, $run_dir) = @_;
   my $plan = $class->load_file($path);
   mkdir $run_dir, 0700 or croak "create new workflow directory $run_dir: $OS_ERROR\n";
-  my $registry = $PROVIDERS{$plan->{provider}};
-  my @steps    = map {
+  return $class->run_prepared($plan, $run_dir, $PROVIDERS{$plan->{provider}}, scalar tempdir(CLEANUP => 1));
+}
+
+# A trusted runner can supply its already provisioned run-scoped resources;
+# this is not a callback or module name selectable from a scenario document.
+sub run_prepared {
+  my ($class, $plan, $run_dir, $registry, $state) = @_;
+  my @steps = map {
     {
       id        => $_->{id},
       operation => $_->{operation},
@@ -77,15 +83,15 @@ sub run_file {
   my $report = {
     workflow_report_version => 1,
     provider                => $plan->{provider},
-    verdict                 => 'incomplete',
-    steps                   => \@steps,
+    exists $plan->{proof_id} ? (proof_id => $plan->{proof_id}) : (),
+    verdict => 'incomplete',
+    steps   => \@steps,
   };
   write_file(File::Spec->catfile($run_dir, 'workflow-plan.json'), json_text($plan));
   _save_report($run_dir, $report);
 
   # The fixture's state is not evidence. Never expose callback return data,
   # command output, exceptions, or fixture bytes in the public result.
-  my $state = tempdir(CLEANUP => 1);
   for my $step (@steps) {
     @{$step}{qw(status reason)} = qw(unconfirmed started_no_result);
     _save_report($run_dir, $report);
@@ -165,6 +171,11 @@ provider, persisting an incomplete result before running any operation.
 =head2 load_file
 
 Read and validate one workflow YAML document without executing it.
+
+=head2 run_prepared
+
+Execute an already validated plan using its reviewed operation table and
+run-local state, journaling required checks in an existing results directory.
 
 =head2 run_file
 
