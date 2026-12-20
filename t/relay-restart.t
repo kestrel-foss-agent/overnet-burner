@@ -126,6 +126,10 @@ for my $case (
     $baseline->{steps}[2]{status}             = 'failed';
     $baseline->{steps}[2]{reason}             = 'condition_not_met';
     $baseline->{steps}[2]{evidence}{accepted} = 0;
+    for my $unreached (@{$baseline->{steps}}[3 .. 8]) {
+      delete $unreached->{evidence};
+      @{$unreached}{qw(status reason)} = qw(not_run not_reached);
+    }
     write_file("$dir/workflow-report.json", json_text($baseline));
     is(main('report', '--run-dir', $dir), 0, 'rebuild a rejected baseline');
     is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run',
@@ -134,6 +138,10 @@ for my $case (
     $miss->{steps}[7]{status}   = 'failed';
     $miss->{steps}[7]{reason}   = 'condition_not_met';
     $miss->{steps}[7]{evidence} = {exact_match => 0};
+    for my $unreached (@{$miss->{steps}}[8 .. 8]) {
+      delete $unreached->{evidence};
+      @{$unreached}{qw(status reason)} = qw(not_run not_reached);
+    }
     write_file("$dir/workflow-report.json", json_text($miss));
     is(main('report', '--run-dir', $dir), 0, 'rebuild an unsubstantiated failure');
     is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'missing EOSE is not data loss';

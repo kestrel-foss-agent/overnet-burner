@@ -130,4 +130,36 @@ like dies { Overnet::Burner::Workflow::RelayRestart::_stop($hung); }, qr/abnorma
 is [@signals[-2 .. -1]], [[42, 'TERM'], [42, 'KILL']], 'bounded stop escalates only the owned child';
 ok !exists $hung->{pid}, 'forced exit is reaped even though graceful restart failed';
 
+# Readiness does not bless a build whose launcher changes while starting.
+my $changed_dir = File::Temp->newdir;
+my $changed_state = {
+  dir => $changed_dir, run_dir => "$out", control => 'none', proof_id => 'c' x 64, guest => $guest,
+};
+undef $changed_dir;
+$mock->override(launch => sub { return 42; });
+Overnet::Burner::Workflow::RelayRestart::_start($changed_state);
+write_file($changed_state->{health}, json_text({status => 'ready'}));
+write_file($launcher, "# changed during setup\n1;\n");
+like dies { Overnet::Burner::Workflow::RelayRestart::_health($changed_state); }, qr/launcher\ changed\ during\ startup/mxs,
+  'readiness fails if the source changes after the fixture was launched';
+@reaps = (0);
+ok(Overnet::Burner::Workflow::RelayRestart->cleanup($changed_state), 'cleanup discards an invalid startup');
+
+my $unreaped = {pid => 42, guest => $guest};
+@reaps = ();
+like dies { Overnet::Burner::Workflow::RelayRestart::_stop($unreaped); }, qr/was\ not\ reaped/mxs,
+  'both shutdown deadlines can expire without manufacturing reap evidence';
+is $unreaped->{pid}, 42, 'an unreaped child is still owned for subsequent cleanup';
+
+my $ordered = Test2::Mock->new(class => 'Overnet::Burner::Workflow');
+$ordered->override(run_prepared => sub { die "cannot save initial evidence\n"; });
+my $cleanup_attempted = 0;
+$lifecycle->override(cleanup => sub {
+  $cleanup_attempted++;
+  die "fixture cleanup also failed\n";
+});
+like dies { Overnet::Burner::Workflow::RelayRestart->run({control => 'none', run_dir => "$out"}); },
+  qr/cannot\ save\ initial\ evidence/mxs, 'cleanup errors cannot overwrite the original run error';
+is $cleanup_attempted, 1, 'fixture cleanup is attempted after a journal error';
+
 done_testing;

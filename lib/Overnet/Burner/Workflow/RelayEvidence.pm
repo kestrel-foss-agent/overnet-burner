@@ -16,7 +16,8 @@ sub verdict {
   my ($class, $directory, $control) = @_;
   my @unknown = qw(inconclusive_partial_run resilience);
   my ($plan, $report, $build, $cleanup) =
-    map { _optional_artifact("$directory/$_") } qw(workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json);
+    map { _optional_artifact("$directory/$_") }
+    qw(workflow-plan.json workflow-report.json relay-build.json relay-cleanup.json);
   my @names    = $class->steps;
   my $proof_id = _plan_id($plan, $control, \@names);
   if (!defined $proof_id) {
@@ -143,7 +144,8 @@ sub _check_rows {
       next;
     }
     if (($row->{status} // q{}) eq 'passed') {
-      if (json_text($row) ne json_text({%stage, status => 'passed', reason => 'observed', evidence => $expect{$name}})) {
+      if (json_text($row) ne json_text({%stage, status => 'passed', reason => 'observed', evidence => $expect{$name}}))
+      {
         return;
       }
       next;
