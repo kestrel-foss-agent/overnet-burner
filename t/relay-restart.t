@@ -117,6 +117,25 @@ for my $case (
       0, 'reject a passed journal paired with an empty required plan');
     write_file("$bundle/workflow-plan.json", $original_plan);
     my $good = read_file("$dir/workflow-report.json");
+    my $intact_plan = read_file("$dir/workflow-plan.json");
+    write_file("$dir/workflow-plan.json", json_text([]));
+    is(main('report', '--run-dir', $dir), 0, 'nonmapping plan is safely handled when regenerating the report');
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'nonmapping plan is not a proof';
+    write_file("$dir/workflow-plan.json", $intact_plan);
+
+    my $invalid_identity = read_json_file("$dir/workflow-plan.json");
+    $invalid_identity->{proof_id} = 'not-a-run-fingerprint';
+    write_file("$dir/workflow-plan.json", json_text($invalid_identity));
+    is(main('report', '--run-dir', $dir), 0, 'rebuilding after a malformed identity remains safe');
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'malformed identity cannot prove a run';
+    write_file("$dir/workflow-plan.json", $intact_plan);
+
+    my $summary_conflict = read_json_file("$bundle/workflow-report.json");
+    $summary_conflict->{verdict} = 'failed';
+    write_file("$dir/workflow-report.json", json_text($summary_conflict));
+    is(main('report', '--run-dir', $dir), 0, 'rebuild despite contradictory journal summary');
+    is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run', 'a conflicting summary invalidates a pass';
+
     write_file("$dir/workflow-report.json", json_text({provider => 'relay-restart', verdict => 'passed', steps => []}));
     is(main('report', '--run-dir', $dir), 0, 'can regenerate with a damaged observation journal');
     is read_json_file("$dir/report.json")->{run}{verdict}, 'inconclusive_partial_run',
