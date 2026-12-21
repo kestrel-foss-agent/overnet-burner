@@ -42,6 +42,12 @@ permissions:
   contents: read
 
 jobs:
+  # Keep the existing author tests until the two checks agree in CI.
+  shared-author-style:
+    uses: overnet-project/overnet-perl/.github/workflows/perl-author-style.yml@main
+    with:
+      caller-module-exclusions: true
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -82,6 +88,11 @@ jobs:
           cpanm --local-lib ~/perl5 --installdeps .
           cpanm --local-lib ~/perl5 --notest ../overnet-perl-style
           echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
+
+      - name: Run shared POD coverage (parity)
+        uses: overnet-project/overnet-perl/overnet-perl-style/configs/github-actions/pod-coverage@main
+        with:
+          working-directory: overnet-burner
 
       - name: Enable localhost sshd for connect-transport tests
         run: |
