@@ -132,10 +132,18 @@ manage their lifecycle.
 
 ## Running
 
-From the Burner checkout, with its Perl dependencies installed:
+Install Burner and its prerequisites so `overnet-burner` is on `PATH`. From the
+Burner checkout, set the source directories for the managed image build:
 
 ```bash
-perl bin/overnet-burner run \
+export OVERNET_BURNER_SOURCE_DIR="$PWD"
+export OVERNET_PERL_SOURCE_DIR=/absolute/path/to/overnet-perl
+```
+
+Run the smoke scenario:
+
+```bash
+overnet-burner run \
   --scenario scenarios/local-containers-smoke.yml \
   --runs-dir runs \
   --runner rex-local-workers \
@@ -145,7 +153,7 @@ perl bin/overnet-burner run \
 For a randomized managed topology:
 
 ```bash
-perl bin/overnet-burner run \
+overnet-burner run \
   --random-scenario \
   --scenario-seed 42 \
   --profile profiles/local-containers-smoke.yml \
