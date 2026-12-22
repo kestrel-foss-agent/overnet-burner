@@ -132,12 +132,12 @@ manage their lifecycle.
 
 ## Running
 
-From the top-level Overnet Perl checkout:
+From the Burner checkout, with its Perl dependencies installed:
 
 ```bash
-plx perl overnet-burner/bin/overnet-burner run \
-  --scenario overnet-burner/scenarios/local-containers-smoke.yml \
-  --runs-dir overnet-burner/runs \
+perl bin/overnet-burner run \
+  --scenario scenarios/local-containers-smoke.yml \
+  --runs-dir runs \
   --runner rex-local-workers \
   --verbose
 ```
@@ -145,11 +145,11 @@ plx perl overnet-burner/bin/overnet-burner run \
 For a randomized managed topology:
 
 ```bash
-plx perl overnet-burner/bin/overnet-burner run \
+perl bin/overnet-burner run \
   --random-scenario \
   --scenario-seed 42 \
-  --profile overnet-burner/profiles/local-containers-smoke.yml \
-  --runs-dir overnet-burner/runs \
+  --profile profiles/local-containers-smoke.yml \
+  --runs-dir runs \
   --runner rex-local-workers \
   --verbose
 ```
