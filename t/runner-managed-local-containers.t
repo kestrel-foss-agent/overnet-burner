@@ -11,6 +11,8 @@ use lib "$FindBin::Bin/../lib";
 
 my $repo = "$FindBin::Bin/..";
 my $bin  = "$repo/bin/overnet-burner";
+local $ENV{OVERNET_BURNER_SOURCE_DIR} = File::Spec->rel2abs($repo);
+local $ENV{OVERNET_PERL_SOURCE_DIR} = $ENV{OVERNET_PERL_SOURCE_DIR} // File::Spec->rel2abs("$repo/..");
 
 my $tmp         = tempdir(CLEANUP => 1);
 my $engine_log  = File::Spec->catfile($tmp, 'engine-argv.log');

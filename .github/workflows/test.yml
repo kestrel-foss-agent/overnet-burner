@@ -142,6 +142,7 @@ jobs:
 
       - name: Run tests
         env:
+          PERL5LIB: /home/runner/perl5/lib/perl5:${{ github.workspace }}/core-perl/lib:${{ github.workspace }}/relay-perl/lib
           OVERNET_BURNER_REQUIRE_RELAY: '1'
           OVERNET_BURNER_RELAY_RESULTS: ${{ runner.temp }}/relay-recovery
         run: |
@@ -289,6 +290,9 @@ jobs:
           docker info
 
       - name: Run managed local-containers smoke
+        env:
+          OVERNET_PERL_SOURCE_DIR: ${{ github.workspace }}
+          OVERNET_BURNER_SOURCE_DIR: ${{ github.workspace }}/overnet-burner
         run: |
           PERL5LIB=lib:$PERL5LIB bin/overnet-burner run \
             --scenario scenarios/local-containers-smoke.yml \

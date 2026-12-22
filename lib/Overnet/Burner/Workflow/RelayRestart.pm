@@ -6,10 +6,9 @@ use Carp             qw(croak);
 use Cwd              qw(abs_path);
 use Digest::SHA      qw(sha256_hex);
 use English          qw(-no_match_vars);
-use File::Basename   qw(dirname);
 use File::Path       qw(remove_tree);
 use File::Temp       ();
-use FindBin          ();
+use IPC::Cmd         qw(can_run);
 use IO::Socket::INET ();
 use Time::HiRes      qw(sleep time);
 
@@ -69,8 +68,8 @@ sub run {
 sub _start {
   my ($s) = @_;
   if (!$s->{generation}) {
-    my $bin = $ENV{OVERNET_BURNER_RELAY_BIN} // "$FindBin::Bin/../../relay-perl/bin/overnet-relay.pl";
-    $s->{bin} = abs_path($bin);
+    my $bin = $ENV{OVERNET_BURNER_RELAY_BIN} // can_run('overnet-relay.pl');
+    $s->{bin} = defined $bin ? abs_path($bin) : undef;
     if (!defined $s->{bin} || !-f $s->{bin}) {
       croak 'reference relay executable unavailable';
     }
@@ -108,9 +107,7 @@ sub _start {
   # Run the bytes just fingerprinted, not a second read of a mutable path.
   my $launcher = "$s->{dir}/launcher-$s->{generation}.pl";
   write_file($launcher, $source);
-  my $bin_dir  = dirname($s->{bin});
-  my $perl_lib = join q{:}, "$bin_dir/../lib", "$bin_dir/../../core-perl/lib", $ENV{PERL5LIB} // q{};
-  my @argv     = (
+  my @argv = (
     $EXECUTABLE_NAME, $launcher,   '--host',        '127.0.0.1', '--port', $s->{port},
     '--store-file',   $s->{store}, '--health-file', $s->{health},
   );
@@ -126,7 +123,6 @@ sub _start {
     local $SIG{TERM} = sub { $pending = 'TERM'; };
     $s->{pid} = $s->{guest}->launch(
       command => $command,
-      env     => {PERL5LIB => $perl_lib},
       stdout  => "$s->{dir}/stdout",
       stderr  => "$s->{dir}/stderr",
     );
@@ -243,7 +239,8 @@ Lifecycle faults are journaled separately from loss of a known record.
 
 =head1 CONFIGURATION AND ENVIRONMENT
 
-OVERNET_BURNER_RELAY_BIN can select a trusted local reference launcher.
+The default launcher is C<overnet-relay.pl> on PATH. Set
+C<OVERNET_BURNER_RELAY_BIN> to select a different trusted launcher.
 
 =head1 DEPENDENCIES
 

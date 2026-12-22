@@ -14,6 +14,17 @@ use Overnet::Burner::ReferenceImage;
 my $tmp     = tempdir(CLEANUP => 1);
 my $context = File::Spec->catdir($tmp, 'reference');
 
+# Deliberately use unrelated directories, not sibling repositories.
+my $perl = tempdir(CLEANUP => 1);
+my $burner = tempdir(CLEANUP => 1);
+local $ENV{OVERNET_PERL_SOURCE_DIR} = $perl;
+local $ENV{OVERNET_BURNER_SOURCE_DIR} = $burner;
+for my $input (["$perl/core-perl/maint", 'install-net-nostr.sh'], ["$perl/core-perl/lib", 'Core.pm'],
+               ["$perl/relay-perl/bin", 'overnet-relay.pl'], ["$perl/relay-perl/lib", 'Relay.pm'],
+               ["$burner/lib", 'Burner.pm'], ["$burner/bin", 'overnet-burner']) {
+  make_path($input->[0]);
+  _spew(File::Spec->catfile(@{$input}), "test source\n");
+}
 Overnet::Burner::ReferenceImage->write_context($context);
 # A second write over an existing context removes the stale tree first.
 Overnet::Burner::ReferenceImage->write_context($context);
@@ -30,28 +41,11 @@ ok -f File::Spec->catfile($context, 'relay-perl', 'bin', 'overnet-relay.pl'),
 ok -f File::Spec->catfile($context, 'overnet-burner', 'bin', 'overnet-burner'),
   'the reference image context includes the burner executable';
 
-subtest 'reference images support CI and sibling monorepo checkout layouts' => sub {
-  for my $layout (qw(flat nested)) {
-    my $repos = tempdir(CLEANUP => 1);
-    my $perl_root = $layout eq 'flat' ? $repos : File::Spec->catdir($repos, 'overnet-perl');
-    for my $part (['core-perl', 'lib'], ['core-perl', 'maint'], ['relay-perl', 'lib'], ['relay-perl', 'bin']) {
-      my $dir = File::Spec->catdir($perl_root, @{$part});
-      make_path($dir);
-      _spew(File::Spec->catfile($dir, 'source'), "$layout\n");
-    }
-    for my $part (qw(lib bin)) {
-      my $dir = File::Spec->catdir($repos, 'overnet-burner', $part);
-      make_path($dir);
-      _spew(File::Spec->catfile($dir, 'source'), "burner\n");
-    }
-    no warnings 'redefine';
-    local *Overnet::Burner::ReferenceImage::_code_repos_root = sub { return $repos };
-    my $dest = File::Spec->catdir($repos, 'context');
-    Overnet::Burner::ReferenceImage->write_context($dest);
-    is _slurp(File::Spec->catfile($dest, 'core-perl', 'lib', 'source')), "$layout\n",
-      "$layout layout stages the Perl source";
-    is _slurp(File::Spec->catfile($dest, 'overnet-burner', 'lib', 'source')), "burner\n",
-      "$layout layout stages the Burner source";
+subtest 'source inputs must be explicit' => sub {
+  for my $name (qw(OVERNET_PERL_SOURCE_DIR OVERNET_BURNER_SOURCE_DIR)) {
+    local $ENV{$name};
+    like dies { Overnet::Burner::ReferenceImage->write_context($context) }, qr/\Q$name\E/,
+      "missing $name is reported before building";
   }
 };
 

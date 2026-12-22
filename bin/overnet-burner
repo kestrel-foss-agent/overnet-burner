@@ -5,9 +5,7 @@ use Cwd        qw(abs_path);
 use English    qw(-no_match_vars);
 use File::Spec;
 use File::Temp ();
-use FindBin;
 use Getopt::Long qw(GetOptionsFromArray);
-use lib "$FindBin::Bin/../lib";
 
 use Overnet::Burner::Compare;
 use Overnet::Burner::Config;

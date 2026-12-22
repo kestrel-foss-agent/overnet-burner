@@ -56,6 +56,9 @@ The environment synthesizes:
 The stable relay names are container-network aliases. Actual container names
 still include the run id, so parallel runs do not collide.
 
+Set `OVERNET_PERL_SOURCE_DIR` and `OVERNET_BURNER_SOURCE_DIR` to the two
+checkout roots when building this image. They need not be next to each other.
+
 The managed image tag defaults to `overnet-burner-reference:local`. The image
 contains the active `core-perl`, `relay-perl`, and `overnet-burner` checkout
 code plus their CPAN dependencies. Because the image is built from the

@@ -1,15 +1,13 @@
 # Does a record survive a relay restart?
 
-Use the Burner checkout and installed Perl dependencies you use for local
-runs, including Rex on PATH, Net::Nostr::Client and the dependencies of
-overnet-perl's reference relay. Put Burner next to the monorepo's
-`relay-perl/` and `core-perl/` directories, or set
-`OVERNET_BURNER_RELAY_BIN` to the absolute path of your trusted local
-checkout's `relay-perl/bin/overnet-relay.pl`. No Docker or existing service
-is needed. Run:
+Install Burner, Rex and the reference relay for the Perl you use to run
+Burner. The workflow finds `overnet-relay.pl` on PATH. Alternatively, set
+`OVERNET_BURNER_RELAY_BIN` to an explicit trusted launcher path. Relay
+modules must be installed or available on your own `PERL5LIB`.
+No Docker or existing service is needed. From the Burner checkout, run:
 
 ```sh
-bin/overnet-burner run --scenario scenarios/relay-restart.yml \
+overnet-burner run --scenario scenarios/relay-restart.yml \
   --runner rex-local-workers --runs-dir runs --run-id recovery
 ```
 
@@ -67,7 +65,7 @@ checkout; the test never substitutes a fake relay.
 After downloading the CI artifact, point Burner at a case directory:
 
 ```sh
-bin/overnet-burner report --run-dir ./none --relay-proof
+overnet-burner report --run-dir ./none --relay-proof
 ```
 
 At creation, before the relay starts, Burner records a fresh proof ID in
