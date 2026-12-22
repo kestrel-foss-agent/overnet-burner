@@ -23,6 +23,12 @@ local $ENV{PATH} = "$out:$ENV{PATH}";
 local $ENV{OVERNET_BURNER_RELAY_BIN};
 delete $ENV{OVERNET_BURNER_RELAY_BIN};
 
+{
+  local $ENV{PATH} = "$work";
+  like dies { Overnet::Burner::Workflow::RelayRestart::_start({}); }, qr/reference\ relay\ executable\ unavailable/mxs,
+    'no installed launcher means no relay is started';
+}
+
 my @launched;
 my @reaps;
 my @signals;
