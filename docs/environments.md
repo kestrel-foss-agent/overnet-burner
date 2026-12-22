@@ -56,8 +56,13 @@ The environment synthesizes:
 The stable relay names are container-network aliases. Actual container names
 still include the run id, so parallel runs do not collide.
 
-Set `OVERNET_PERL_SOURCE_DIR` and `OVERNET_BURNER_SOURCE_DIR` to the two
-checkout roots when building this image. They need not be next to each other.
+Set `OVERNET_PERL_SOURCE_DIR` and `OVERNET_BURNER_SOURCE_DIR` to their
+absolute checkout paths when building this image. They need not be next to each
+other. If running Burner directly from an uninstalled checkout, also set:
+
+```sh
+export PERL5LIB="$OVERNET_BURNER_SOURCE_DIR/lib${PERL5LIB:+:$PERL5LIB}"
+```
 
 The managed image tag defaults to `overnet-burner-reference:local`. The image
 contains the active `core-perl`, `relay-perl`, and `overnet-burner` checkout
