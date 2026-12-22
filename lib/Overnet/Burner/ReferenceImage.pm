@@ -39,10 +39,10 @@ sub write_context {
   }
   make_path($context);
 
-  _copy_tree(File::Spec->catdir($perl_root, 'core-perl',  'lib'),   File::Spec->catdir($context, 'core-perl', 'lib'));
-  _copy_tree(File::Spec->catdir($perl_root, 'core-perl',  'maint'), File::Spec->catdir($context, 'core-perl', 'maint'));
-  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'lib'),   File::Spec->catdir($context, 'relay-perl', 'lib'));
-  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'bin'),   File::Spec->catdir($context, 'relay-perl', 'bin'));
+  _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'lib'),   File::Spec->catdir($context, 'core-perl', 'lib'));
+  _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'maint'), File::Spec->catdir($context, 'core-perl', 'maint'));
+  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'lib'),  File::Spec->catdir($context, 'relay-perl', 'lib'));
+  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'bin'),  File::Spec->catdir($context, 'relay-perl', 'bin'));
   _copy_tree(File::Spec->catdir($burner_root, 'lib'), File::Spec->catdir($context, 'overnet-burner', 'lib'));
   _copy_tree(File::Spec->catdir($burner_root, 'bin'), File::Spec->catdir($context, 'overnet-burner', 'bin'));
 
