@@ -28,7 +28,7 @@ sub _capture {
     Overnet::Core::Process->run(argv => [$self->_ssh_binary, $self->_ssh_options, $self->_target, $command],);
   croak 'guest ' . $self->name . " could not run ssh: $result->{error}\n"
     if !defined $result->{status};
-  return (length($result->{stdout}) ? $result->{stdout} : undef, $result->{status} || ($result->{error} ? -1 : 0));
+  return ($result->{stdout}, $result->{status} || ($result->{error} ? -1 : 0));
 }
 
 sub _push_file {

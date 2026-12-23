@@ -163,7 +163,7 @@ sub network_connect {
 sub _capture_argv {
   my (@argv) = @_;
   my $result = Overnet::Core::Process->run(argv => \@argv, stderr => 'discard');
-  return (length($result->{stdout}) ? $result->{stdout} : undef, $result->{status} || ($result->{error} ? -1 : 0));
+  return ($result->{stdout}, $result->{status} || ($result->{error} ? -1 : 0));
 }
 
 1;
