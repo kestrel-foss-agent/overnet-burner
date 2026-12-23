@@ -198,6 +198,9 @@ sub _capture_command {
   my $command = $args{command} || croak "command is required\n";
   my $result  = Overnet::Core::Process->run(argv => $command, cwd => $cwd, stderr => 'merge');
   my $status  = $result->{status};
+  if (!defined $status && ($result->{error} // q{}) =~ /\A(?:chdir|exec):/mxs) {
+    $status = 127 << 8;
+  }
   if (defined $status && $status == 0 && !$result->{error}) {
     return length($result->{stdout}) ? $result->{stdout} : undef;
   }

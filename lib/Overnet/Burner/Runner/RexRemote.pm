@@ -175,6 +175,9 @@ sub _capture_rex {
   my $cwd     = $args{cwd}     || croak "cwd is required\n";
   my $command = $args{command} || croak "command is required\n";
   my $result  = Overnet::Core::Process->run(argv => $command, cwd => $cwd, stderr => 'merge');
+  if (!defined $result->{status} && ($result->{error} // q{}) =~ /\A(?:chdir|exec):/mxs) {
+    return ($result->{stdout}, 127);
+  }
   croak "Rex command: $result->{error}\n"
     if !defined($result->{status}) || ($result->{error} && $result->{status} == 0);
   my $exit_code = $result->{signal} ? 128 + $result->{signal} : $result->{exit_code};

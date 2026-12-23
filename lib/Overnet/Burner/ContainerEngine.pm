@@ -163,7 +163,6 @@ sub network_connect {
 sub _capture_argv {
   my (@argv) = @_;
   my $result = Overnet::Core::Process->run(argv => \@argv, stderr => 'discard');
-  croak "engine command: $result->{error}\n" if !defined $result->{status};
   return (length($result->{stdout}) ? $result->{stdout} : undef, $result->{status} || ($result->{error} ? -1 : 0));
 }
 

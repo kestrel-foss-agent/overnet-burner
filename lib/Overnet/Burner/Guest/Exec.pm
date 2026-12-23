@@ -71,6 +71,11 @@ sub run_command {
     stderr => 'capture',
     ($timeout ? (timeout => $timeout) : ()),
   );
+
+  # Preserve the guest API's historical exit 127 for an invalid cwd.
+  if (!defined $result->{status} && ($result->{error} // q{}) =~ /\Achdir:/mxs) {
+    return {exit_code => 127, stdout => $result->{stdout}, stderr => "$result->{error}\n"};
+  }
   croak "guest command: $result->{error}\n"
     if !defined $result->{status} || ($result->{error} && $result->{status} == 0);
   my $error = $result->{stderr};
