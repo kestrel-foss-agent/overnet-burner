@@ -177,6 +177,7 @@ t/guest-virtual-unit.t
 t/hardware-unit.t
 t/hardware.t
 t/makemaker-metadata.t
+t/installed-commands.t
 t/manifest-skip-policy.t
 t/metrics-unit.t
 t/metrics.t

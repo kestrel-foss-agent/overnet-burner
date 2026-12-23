@@ -192,7 +192,7 @@ use `overnet-burner worker`.
 
 **Running from an uninstalled checkout.** Local runs no longer need
 `OVERNET_BURNER_WORKER` just to find the reference worker. Invoke the main
-CLI from the checkout, and local worker processes will use that same file in
+CLI with its absolute `lib` directory in `PERL5LIB`, and local worker processes will use that same file in
 `worker` mode. Remote, container, and virtual guests still resolve commands
 inside their own filesystem, so install `overnet-burner` there or set
 `provision.workers.worker` to a command the guest can run.

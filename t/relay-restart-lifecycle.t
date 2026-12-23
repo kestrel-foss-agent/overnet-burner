@@ -16,9 +16,18 @@ is [Overnet::Burner::TopologyProvider->lifecycle_steps('stop')],    ['stop'], 's
 
 my $out      = File::Temp->newdir;
 my $work     = File::Temp->newdir;
-my $launcher = "$out/trusted.pl";
+my $launcher = "$out/overnet-relay.pl";
 write_file($launcher, "# controlled launch fixture\n1;\n");
-local $ENV{OVERNET_BURNER_RELAY_BIN} = $launcher;
+chmod 0755, $launcher or die "chmod: $!";
+local $ENV{PATH} = "$out:$ENV{PATH}";
+local $ENV{OVERNET_BURNER_RELAY_BIN};
+delete $ENV{OVERNET_BURNER_RELAY_BIN};
+
+{
+  local $ENV{PATH} = "$work";
+  like dies { Overnet::Burner::Workflow::RelayRestart::_start({}); }, qr/reference\ relay\ executable\ unavailable/mxs,
+    'no installed launcher means no relay is started';
+}
 
 my @launched;
 my @reaps;
@@ -44,6 +53,8 @@ $mock->override(
 my $state = {dir => $work, run_dir => "$out", control => 'none', proof_id => 'a' x 64, guest => $guest};
 is Overnet::Burner::Workflow::RelayRestart::_start($state), {pass => 1, generation => 1},
   'first fingerprinted generation launches';
+is $state->{bin}, $launcher, 'chooses the installed launcher on PATH';
+ok !exists $launched[0]{env}{PERL5LIB}, 'child inherits normal Perl module resolution';
 is read_file("$work/launcher-1.pl"), read_file($launcher), 'only recorded launcher bytes go to the owned child';
 like $launched[0]{command}, qr/launcher-1[.]pl/mxs, 'start uses the snapshot, not the mutable source pathname';
 write_file($state->{health}, json_text({status => 'ready'}));

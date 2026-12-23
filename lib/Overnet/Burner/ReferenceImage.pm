@@ -3,7 +3,6 @@ package Overnet::Burner::ReferenceImage;
 use strictures 2;
 
 use Carp           qw(croak);
-use Cwd            qw(abs_path);
 use English        qw(-no_match_vars);
 use File::Basename qw(dirname);
 use File::Copy     qw(copy);
@@ -32,32 +31,24 @@ sub ensure {
 sub write_context {
   my ($class, $context) = @_;
 
+  my $perl_root   = $ENV{OVERNET_PERL_SOURCE_DIR}   || croak "set OVERNET_PERL_SOURCE_DIR for the image build\n";
+  my $burner_root = $ENV{OVERNET_BURNER_SOURCE_DIR} || croak "set OVERNET_BURNER_SOURCE_DIR for the image build\n";
+
   if (-d $context) {
     remove_tree($context);
   }
   make_path($context);
 
-  my $repos     = _code_repos_root();
-  my $perl_root = -d File::Spec->catdir($repos, 'core-perl') ? $repos : File::Spec->catdir($repos, 'overnet-perl');
-  _copy_tree(File::Spec->catdir($perl_root, 'core-perl',  'lib'),   File::Spec->catdir($context, 'core-perl', 'lib'));
-  _copy_tree(File::Spec->catdir($perl_root, 'core-perl',  'maint'), File::Spec->catdir($context, 'core-perl', 'maint'));
-  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'lib'),   File::Spec->catdir($context, 'relay-perl', 'lib'));
-  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'bin'),   File::Spec->catdir($context, 'relay-perl', 'bin'));
-  _copy_tree(File::Spec->catdir($repos,     'overnet-burner', 'lib'),
-    File::Spec->catdir($context, 'overnet-burner', 'lib'));
-  _copy_tree(File::Spec->catdir($repos, 'overnet-burner', 'bin'),
-    File::Spec->catdir($context, 'overnet-burner', 'bin'));
+  _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'lib'),   File::Spec->catdir($context, 'core-perl', 'lib'));
+  _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'maint'), File::Spec->catdir($context, 'core-perl', 'maint'));
+  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'lib'),  File::Spec->catdir($context, 'relay-perl', 'lib'));
+  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'bin'),  File::Spec->catdir($context, 'relay-perl', 'bin'));
+  _copy_tree(File::Spec->catdir($burner_root, 'lib'), File::Spec->catdir($context, 'overnet-burner', 'lib'));
+  _copy_tree(File::Spec->catdir($burner_root, 'bin'), File::Spec->catdir($context, 'overnet-burner', 'bin'));
 
   write_file(File::Spec->catfile($context, 'Dockerfile'), _dockerfile());
 
   return $context;
-}
-
-sub _code_repos_root {
-  my $burner_root = abs_path(File::Spec->catdir(dirname(__FILE__), (File::Spec->updir) x 3))
-    || croak "could not resolve overnet-burner root\n";
-
-  return dirname($burner_root);
 }
 
 sub _copy_tree {
@@ -128,7 +119,7 @@ Overnet::Burner::ReferenceImage - managed reference stack image builder
 Builds the local OCI image used by the managed C<local-containers>
 environment. The image contains the active Overnet core, relay, and burner
 checkouts plus the dependencies needed by the reference relay and worker
-commands. Supports Burner beside the Perl monorepo or inside its CI checkout.
+commands. The build takes the two source roots explicitly.
 Uses the monorepo's pinned Nostr installer, shared with the service images.
 
 =head1 VERSION
@@ -156,7 +147,8 @@ reported through exceptions.
 
 =head1 CONFIGURATION AND ENVIRONMENT
 
-The build context is generated under the run directory.
+Set C<OVERNET_PERL_SOURCE_DIR> and C<OVERNET_BURNER_SOURCE_DIR> to the
+respective checkout roots. The build context is generated under the run directory.
 
 =head1 DEPENDENCIES
 
