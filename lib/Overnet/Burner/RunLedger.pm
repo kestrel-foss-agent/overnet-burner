@@ -12,15 +12,15 @@ use File::Copy     qw(copy);
 use File::Path     qw(make_path);
 use File::Spec;
 use File::Temp    ();
-use IPC::Open3    qw(open3);
 use JSON          ();
 use POSIX         qw(strftime uname);
-use Symbol        qw(gensym);
 use Sys::Hostname qw(hostname);
 
 use Overnet::Burner::Config;
 use Overnet::Burner::Plan;
 use Overnet::Burner::Util qw(json_text read_json_file write_file checked_close);
+
+use Overnet::Core::Process;
 
 our $VERSION = '0.001';
 
@@ -283,27 +283,16 @@ sub _host_facts {
 
 sub _repo_sha {
   my ($scenario_path) = @_;
-  my $git_dir = dirname($scenario_path || getcwd());
+  my $git_dir         = dirname($scenario_path || getcwd());
+  my $result          = Overnet::Core::Process->run(
+    argv   => ['git', '-C', $git_dir, 'rev-parse', '--verify', 'HEAD'],
+    stdin  => 'discard',
+    stderr => 'discard',
+  );
   my $missing;
-
-  my $stderr = gensym();
-  my ($stdin, $stdout);
-  my $pid = eval { open3($stdin, $stdout, $stderr, 'git', '-C', $git_dir, 'rev-parse', '--verify', 'HEAD'); };
-  if (!$pid) {
-    return $missing;
-  }
-
-  checked_close($stdin, 'git rev-parse stdin');
-  my $sha           = <$stdout>;
-  my @stderr_output = <$stderr>;
-  my $stdout_ok     = close $stdout;
-  my $stderr_ok     = close $stderr;
-  waitpid($pid, 0);
-  if (!$stdout_ok || !$stderr_ok || $CHILD_ERROR != 0 || !defined $sha) {
-    return $missing;
-  }
-  chomp $sha;
-  return length($sha) ? $sha : $missing;
+  return $missing if $result->{error} || $result->{status} != 0;
+  my ($sha) = split /\n/mxs, $result->{stdout}, 2;
+  return defined($sha) && length($sha) ? $sha : undef;
 }
 
 sub _rex_version {

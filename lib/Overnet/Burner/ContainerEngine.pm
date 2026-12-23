@@ -3,8 +3,9 @@ package Overnet::Burner::ContainerEngine;
 use strictures 2;
 use Moo;
 
-use Carp    qw(croak);
-use English qw(-no_match_vars);
+use Carp qw(croak);
+
+use Overnet::Core::Process;
 
 our $VERSION = '0.001';
 
@@ -161,20 +162,9 @@ sub network_connect {
 
 sub _capture_argv {
   my (@argv) = @_;
-
-  my $pid = open my $fh, q{-|};
-  if (!defined $pid) {
-    croak "fork engine command: $OS_ERROR\n";
-  }
-  if ($pid == 0) {
-    open STDERR, '>', '/dev/null' or exit 127;
-    exec {$argv[0]} @argv or exit 127;
-  }
-  local $INPUT_RECORD_SEPARATOR = undef;
-  my $output = <$fh>;
-  my $status = close $fh ? 0 : ($CHILD_ERROR || -1);
-
-  return ($output, $status);
+  my $result = Overnet::Core::Process->run(argv => \@argv, stderr => 'discard');
+  croak "engine command: $result->{error}\n" if !defined $result->{status};
+  return (length($result->{stdout}) ? $result->{stdout} : undef, $result->{status} || ($result->{error} ? -1 : 0));
 }
 
 1;

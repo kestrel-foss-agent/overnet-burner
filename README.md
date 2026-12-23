@@ -37,6 +37,11 @@ The design is documented in [docs/PROPOSAL.md](docs/PROPOSAL.md).
 
 ## Usage
 
+The Perl harness uses the shared process runner from Overnet-Core. Install
+the `core-perl` distribution from [overnet-perl](https://github.com/overnet-project/overnet-perl)
+before installing Burner; the applications under test remain independent of
+the Perl implementation.
+
 For a step-by-step first real run against a live relay, see
 [docs/quickstart.md](docs/quickstart.md).
 

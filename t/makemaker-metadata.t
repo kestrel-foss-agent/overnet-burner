@@ -23,7 +23,7 @@ is $args->{LICENSE},          'gpl_3',                                          
 is $args->{MIN_PERL_VERSION}, '5.040',                                            'minimum Perl version';
 is $args->{EXE_FILES},
   [
-  'bin/overnet-burner', 'bin/overnet-burner-worker',
+  'bin/overnet-burner',                  'bin/overnet-burner-worker',
   'bin/overnet-burner-adversary-server', 'bin/overnet-burner-adversary-replay',
   ],
   'installable CLIs are explicit';
@@ -37,12 +37,13 @@ is(
 is(
   $args->{PREREQ_PM},
   {
-    'JSON'       => 0,
-    'Moo'        => 0,
-    'Net::Nostr' => 0,
-    'Rex'        => 0,
-    'strictures' => 2,
-    'YAML::PP'   => 0,
+    'JSON'                   => 0,
+    'Moo'                    => 0,
+    'Net::Nostr'             => 0,
+    'Overnet::Core::Process' => 0,
+    'Rex'                    => 0,
+    'strictures'             => 2,
+    'YAML::PP'               => 0,
   },
   'runtime prerequisites are explicit',
 );
