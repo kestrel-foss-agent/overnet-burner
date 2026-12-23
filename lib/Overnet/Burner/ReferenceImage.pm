@@ -94,7 +94,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 COPY core-perl/maint/install-net-nostr.sh /tmp/install-net-nostr.sh
 RUN sh /tmp/install-net-nostr.sh --notest \
-  && cpanm --notest strictures Moo JSON Cpanel::JSON::XS JSON::Schema::Modern YAML::PP Rex AnyEvent AnyEvent::WebSocket::Client CryptX IO::Socket::SSL Package::Stash URI HTTP::Tiny Net::Nostr
+  && cpanm --notest strictures Moo JSON Cpanel::JSON::XS JSON::Schema::Modern YAML::PP Rex AnyEvent AnyEvent::WebSocket::Client CryptX IO::Socket::SSL Package::Stash URI HTTP::Tiny Net::Nostr IPC::Run File::pushd
 
 COPY core-perl/lib /opt/overnet/core-perl/lib
 COPY relay-perl/lib /opt/overnet/relay-perl/lib
@@ -104,7 +104,8 @@ COPY overnet-burner/bin/overnet-burner /usr/local/bin/overnet-burner
 COPY overnet-burner/bin/overnet-burner-worker /usr/local/bin/overnet-burner-worker
 
 ENV PERL5LIB=/opt/overnet/overnet-burner/lib:/opt/overnet/relay-perl/lib:/opt/overnet/core-perl/lib
-RUN chmod +x /usr/local/bin/overnet-*
+RUN chmod +x /usr/local/bin/overnet-* \
+  && perl -MOvernet::Core::Process -e 1
 DOCKERFILE
 }
 

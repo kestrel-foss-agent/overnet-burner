@@ -34,6 +34,9 @@ like $dockerfile, qr/\bJSON::Schema::Modern\b/,        'the reference image inst
 like $dockerfile, qr/\bAnyEvent::WebSocket::Client\b/, 'the reference image installs websocket client dependency';
 like $dockerfile, qr/\bNet::Nostr\b/,                  'the reference image installs the Nostr client dependency';
 like $dockerfile, qr/\bCpanel::JSON::XS\b/, 'the image installs the strict JSON decoder';
+like $dockerfile, qr/\bIPC::Run\b/, 'the image installs the shared process runner dependency';
+like $dockerfile, qr/\bFile::pushd\b/, 'the image installs the scoped directory dependency';
+like $dockerfile, qr/-MOvernet::Core::Process/, 'the image build verifies that the process runner loads';
 ok -f File::Spec->catfile($context, 'core-perl', 'maint', 'install-net-nostr.sh'),
   'the image context includes the shared pinned Nostr installer';
 ok -f File::Spec->catfile($context, 'relay-perl', 'bin', 'overnet-relay.pl'),
