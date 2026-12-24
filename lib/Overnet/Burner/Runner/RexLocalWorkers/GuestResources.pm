@@ -19,6 +19,8 @@ use Overnet::Burner::Hardware ();
 use Overnet::Burner::ReferenceImage;
 use Overnet::Burner::Util qw(json_text read_file read_json_file write_file);
 
+use Overnet::Core::Process;
+
 our $VERSION = '0.001';
 
 my $VIRTUAL_BOOT_TIMEOUT_SECONDS = 180;
@@ -362,8 +364,11 @@ sub _generate_ssh_key {
 
   my $key    = File::Spec->catfile($dir, 'id_ed25519');
   my $keygen = $ENV{OVERNET_BURNER_SSH_KEYGEN} || 'ssh-keygen';
-  my $status = system $keygen, '-q', '-t', 'ed25519', '-N', q{}, '-f', $key;
-  if ($status != 0) {
+  my $result = Overnet::Core::Process->run(
+    argv   => [$keygen, '-q', '-t', 'ed25519', '-N', q{}, '-f', $key],
+    stdout => 'inherit',
+  );
+  if ($result->{error} || $result->{status} != 0) {
     croak "could not generate a guest ssh key with $keygen\n";
   }
 
@@ -390,9 +395,11 @@ USERDATA
 
   my $iso         = File::Spec->catfile($args{guest_dir}, 'seed.iso');
   my $genisoimage = $ENV{OVERNET_BURNER_GENISOIMAGE} || 'genisoimage';
-  my $status      = system $genisoimage, '-quiet', '-output', $iso, '-volid', 'cidata', '-joliet', '-rock',
-    $user_data, $meta_data;
-  if ($status != 0) {
+  my $result      = Overnet::Core::Process->run(
+    argv   => [$genisoimage, '-quiet', '-output', $iso, '-volid', 'cidata', '-joliet', '-rock', $user_data, $meta_data],
+    stdout => 'inherit',
+  );
+  if ($result->{error} || $result->{status} != 0) {
     croak "could not build the cloud-init seed with $genisoimage\n";
   }
 
@@ -409,17 +416,25 @@ sub _launch_vm {
   # The seed rides a virtio disk, not a CDROM: cloud kernels (Debian's
   # cloud-amd64, for one) ship no SATA/AHCI drivers, so a -cdrom seed is
   # invisible to exactly the images this method exists to boot.
-  my $status = system $qemu,
-    '-name',      $args{vm_name}, '-machine', 'q35',
-    '-m',         "$args{memory_mb}M", '-smp', $args{cpus},
-    '-accel',     $args{accel}, '-cpu', $cpu, '-snapshot',
-    '-drive',     "file=$args{image},format=$format,if=virtio",
-    '-drive',     "file=$args{seed},format=raw,if=virtio,readonly=on",
-    '-netdev',    "user,id=net0,hostfwd=tcp:127.0.0.1:$args{port}-:22",
-    '-device',    'virtio-net-pci,netdev=net0',
-    '-display',   'none',     '-serial', "file:$args{console_log}",
-    '-daemonize', '-pidfile', $args{pid_file};
-  if ($status != 0) {
+  my @argv = (
+    $qemu,               '-name',
+    $args{vm_name},      '-machine',
+    'q35',               '-m',
+    "$args{memory_mb}M", '-smp',
+    $args{cpus},         '-accel',
+    $args{accel},        '-cpu',
+    $cpu,                '-snapshot',
+    '-drive',            "file=$args{image},format=$format,if=virtio",
+    '-drive',            "file=$args{seed},format=raw,if=virtio,readonly=on",
+    '-netdev',           "user,id=net0,hostfwd=tcp:127.0.0.1:$args{port}-:22",
+    '-device',           'virtio-net-pci,netdev=net0',
+    '-display',          'none',
+    '-serial',           "file:$args{console_log}",
+    '-daemonize',        '-pidfile',
+    $args{pid_file},
+  );
+  my $result = Overnet::Core::Process->run(argv => \@argv, stdout => 'inherit');
+  if ($result->{error} || $result->{status} != 0) {
     croak "$qemu could not launch $args{vm_name}\n";
   }
 

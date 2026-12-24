@@ -5,8 +5,9 @@ use Moo;
 
 extends 'Overnet::Burner::Guest::Remote';
 
-use Carp    qw(croak);
-use English qw(-no_match_vars);
+use Carp qw(croak);
+
+use Overnet::Core::Process;
 
 our $VERSION = '0.001';
 
@@ -23,21 +24,21 @@ sub transport {
 
 sub _capture {
   my ($self, $command) = @_;
-
-  open my $fh, q{-|}, $self->_ssh_binary, $self->_ssh_options, $self->_target, $command
-    or croak 'guest ' . $self->name . " could not run ssh: $OS_ERROR\n";
-  local $INPUT_RECORD_SEPARATOR = undef;
-  my $output = <$fh>;
-  my $status = close $fh ? 0 : ($CHILD_ERROR || -1);
-
-  return ($output, $status);
+  my $result =
+    Overnet::Core::Process->run(argv => [$self->_ssh_binary, $self->_ssh_options, $self->_target, $command],);
+  croak 'guest ' . $self->name . " could not run ssh: $result->{error}\n"
+    if !defined $result->{status};
+  return ($result->{stdout}, $result->{status} || ($result->{error} ? -1 : 0));
 }
 
 sub _push_file {
   my ($self, $local_path, $remote_path) = @_;
 
-  my $status = system $self->_scp_binary, $self->_scp_options, $local_path, $self->_target . ":$remote_path";
-  if ($status != 0) {
+  my $result = Overnet::Core::Process->run(
+    argv   => [$self->_scp_binary, $self->_scp_options, $local_path, $self->_target . ":$remote_path"],
+    stdout => 'inherit',
+  );
+  if ($result->{error} || $result->{status} != 0) {
     croak 'guest ' . $self->name . " could not write $remote_path\n";
   }
 

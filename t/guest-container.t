@@ -38,6 +38,9 @@ subtest 'file operations round trip through the engine' => sub {
   $guest->write_file($path, "into the container\n");
   is $guest->read_file($path), "into the container\n", 'write_file and read_file round trip';
 
+  my $empty = File::Spec->catfile($dir, 'empty.txt');
+  $guest->write_file($empty, q{});
+  is $guest->read_file($empty), q{}, 'an existing empty file is distinct from a missing file';
   is $guest->read_file(File::Spec->catfile($dir, 'absent.txt')), undef, 'reading a missing file returns undef';
 };
 

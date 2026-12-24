@@ -6,11 +6,12 @@ use Moo;
 extends 'Overnet::Burner::Runner::RexLocalProvider';
 
 use Carp       qw(croak);
-use English    qw(-no_match_vars);
 use File::Path qw(make_path);
 use File::Spec;
 
 use Overnet::Burner::Util qw(read_json_file write_file);
+
+use Overnet::Core::Process;
 
 our $VERSION = '0.001';
 
@@ -171,37 +172,16 @@ sub _provider_command_outcome {
 # execution.
 sub _capture_rex {
   my ($self, %args) = @_;
-
   my $cwd     = $args{cwd}     || croak "cwd is required\n";
   my $command = $args{command} || croak "command is required\n";
-
-  my $pid = open my $fh, q{-|};
-  if (!defined $pid) {
-    croak "fork Rex command: $OS_ERROR\n";
+  my $result  = Overnet::Core::Process->run(argv => $command, cwd => $cwd, stderr => 'merge');
+  if (!defined $result->{status} && ($result->{error} // q{}) =~ /\A(?:chdir|exec):/mxs) {
+    return ($result->{stdout}, 127);
   }
-
-  if ($pid == 0) {
-    chdir $cwd or exit 127;
-    open STDERR, '>&', \*STDOUT or exit 127;
-    if (!exec @{$command}) {
-      exit 127;
-    }
-  }
-
-  local $INPUT_RECORD_SEPARATOR = undef;
-  my $output = <$fh>;
-  my $closed = close $fh;
-  my $status = $CHILD_ERROR;
-
-  # A close failure on the pipe still leaves the child's status in $?; only a
-  # close that fails with no child status at all is a hard error.
-  if (!$closed && $status == 0) {
-    croak "close Rex command: $OS_ERROR\n";
-  }
-
-  my $exit_code = ($status & 127) ? 128 + ($status & 127) : ($status >> 8);
-
-  return (defined $output ? $output : q{}, $exit_code);
+  croak "Rex command: $result->{error}\n"
+    if !defined($result->{status}) || ($result->{error} && $result->{status} == 0);
+  my $exit_code = $result->{signal} ? 128 + $result->{signal} : $result->{exit_code};
+  return ($result->{stdout}, $exit_code);
 }
 
 1;

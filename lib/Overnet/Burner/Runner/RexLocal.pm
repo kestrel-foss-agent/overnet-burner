@@ -11,7 +11,9 @@ use File::Spec;
 use JSON ();
 
 use Overnet::Burner::RexBundle;
-use Overnet::Burner::Util qw(checked_print read_file read_json_file);
+use Overnet::Burner::Util qw(read_file read_json_file);
+
+use Overnet::Core::Process;
 
 our $VERSION = '0.001';
 
@@ -192,47 +194,25 @@ sub _rex_command {
 
 sub _capture_command {
   my ($self, %args) = @_;
-
   my $cwd     = $args{cwd}     || croak "cwd is required\n";
   my $command = $args{command} || croak "command is required\n";
-
-  my $pid = open my $fh, q{-|};
-  if (!defined $pid) {    # uncoverable branch true reason: fork cannot be forced to fail in a test
-    croak "fork Rex command: $OS_ERROR\n";
+  my $result  = Overnet::Core::Process->run(argv => $command, cwd => $cwd, stderr => 'merge');
+  my $status  = $result->{status};
+  if (!defined $status && ($result->{error} // q{}) =~ /\A(?:chdir|exec):/mxs) {
+    $status = 127 << 8;
   }
-
-  if ($pid == 0) {
-    chdir $cwd or do {
-      checked_print(\*STDERR, "chdir $cwd: $OS_ERROR\n");
-      exit 127;
-    };
-
-    open STDERR, '>&', \*STDOUT
-      or do {    # uncoverable branch true reason: duplicating STDOUT onto STDERR cannot fail here
-      checked_print(\*STDERR, "redirect STDERR: $OS_ERROR\n");
-      exit 127;
-      };
-    if (!exec @{$command}) {    # uncoverable branch true reason: exec replaces the process on success
-      checked_print(\*STDERR, "exec $command->[0]: $OS_ERROR\n");
-      exit 127;
-    }
+  if (defined $status && $status == 0 && !$result->{error}) {
+    return length($result->{stdout}) ? $result->{stdout} : undef;
   }
-
-  local $INPUT_RECORD_SEPARATOR = undef;
-  my $output = <$fh>;
-  my $ok     = close $fh;
-  my $status = $CHILD_ERROR;
-  if ($ok) {
-    return $output;
-  }
-
-  my $error = "Rex task command failed: $command->[0] " . _child_status_detail($status);
-  if (!defined $output) {
-    $output = q{};
-  }
+  my $error = "Rex task command failed: $command->[0] "
+    . (defined $status && $status ? _child_status_detail($status) : ($result->{error} // 'unknown error'));
+  my $output = $result->{stdout};
   chomp $output;
   if (length $output) {
     $error .= ": $output";
+  }
+  if ($result->{error}) {
+    $error .= ": $result->{error}";
   }
   croak "$error\n";
 }

@@ -85,6 +85,7 @@ jobs:
       - name: Install dependencies
         run: |
           sh ../core-perl/maint/install-net-nostr.sh --local-lib ~/perl5 --notest
+          cpanm --local-lib ~/perl5 --notest ../core-perl
           cpanm --local-lib ~/perl5 --installdeps .
           cpanm --local-lib ~/perl5 --notest ../overnet-perl-style
           echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
@@ -196,6 +197,7 @@ jobs:
       - name: Install dependencies
         run: |
           sh ../core-perl/maint/install-net-nostr.sh --local-lib ~/perl5 --notest
+          cpanm --local-lib ~/perl5 --notest ../core-perl
           cpanm --local-lib ~/perl5 --installdeps .
           echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
 
@@ -238,6 +240,7 @@ jobs:
       - name: Install dependencies
         run: |
           sh ../core-perl/maint/install-net-nostr.sh --local-lib ~/perl5 --notest
+          cpanm --local-lib ~/perl5 --notest ../core-perl
           cpanm --local-lib ~/perl5 --installdeps .
           cpanm --local-lib ~/perl5 --notest Devel::Cover
           echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
@@ -282,6 +285,7 @@ jobs:
       - name: Install dependencies
         run: |
           sh ../core-perl/maint/install-net-nostr.sh --local-lib ~/perl5 --notest
+          cpanm --local-lib ~/perl5 --notest ../core-perl
           cpanm --local-lib ~/perl5 --installdeps .
           echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
 
@@ -334,6 +338,7 @@ jobs:
       - name: Install dependencies
         run: |
           sh ../core-perl/maint/install-net-nostr.sh --local-lib ~/perl5 --notest
+          cpanm --local-lib ~/perl5 --notest ../core-perl
           cpanm --local-lib ~/perl5 --installdeps .
           cpanm --local-lib ~/perl5 --notest Devel::Cover
           echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
