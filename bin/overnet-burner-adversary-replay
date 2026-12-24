@@ -9,95 +9,95 @@ use Overnet::Burner::Adversary::Profile;
 our $VERSION = '0.001';
 
 if (!caller) {
-  exit run(@ARGV);
+    exit run(@ARGV);
 }
 
 sub run {
-  my (@argv) = @_;
+    my (@argv) = @_;
 
-  my %opt = (
-    relay_url  => undef,
-    scenario   => undef,
-    grant_kind => 14_142,
-    seed       => '1',
-    profile    => 'irc-hosted-channel',
-  );
-  my $help = 0;
+    my %opt = (
+        relay_url  => undef,
+        scenario   => undef,
+        grant_kind => 14_142,
+        seed       => '1',
+        profile    => 'irc-hosted-channel',
+    );
+    my $help = 0;
 
-  local @ARGV = @argv;
-  my $parsed = GetOptions(
-    'relay-url=s'  => \$opt{relay_url},
-    'scenario=s'   => \$opt{scenario},
-    'grant-kind=i' => \$opt{grant_kind},
-    'seed=s'       => \$opt{seed},
-    'profile=s'    => \$opt{profile},
-    'help'         => \$help,
-  );
-  if (!$parsed) {
-    print {*STDERR} _usage();
-    return 2;
-  }
-  if ($help) {
-    print _usage();
+    local @ARGV = @argv;
+    my $parsed = GetOptions(
+        'relay-url=s'  => \$opt{relay_url},
+        'scenario=s'   => \$opt{scenario},
+        'grant-kind=i' => \$opt{grant_kind},
+        'seed=s'       => \$opt{seed},
+        'profile=s'    => \$opt{profile},
+        'help'         => \$help,
+    );
+    if (!$parsed) {
+        print {*STDERR} _usage();
+        return 2;
+    }
+    if ($help) {
+        print _usage();
+        return 0;
+    }
+
+    if (!(defined $opt{relay_url} && length $opt{relay_url})) {
+        print {*STDERR} "--relay-url is required\n";
+        return 2;
+    }
+    if (!(defined $opt{scenario} && length $opt{scenario})) {
+        print {*STDERR} "--scenario is required\n";
+        return 2;
+    }
+
+    my $scenario = YAML::PP->new(boolean => 'perl', schema => ['Core'])->load_file($opt{scenario});
+    if (!(ref $scenario eq 'HASH' && ref $scenario->{actions} eq 'ARRAY' && @{$scenario->{actions}})) {
+        print {*STDERR} "scenario must be a mapping with a non-empty 'actions' list\n";
+        return 2;
+    }
+
+    my $profile = Overnet::Burner::Adversary::Profile->resolve($opt{profile});
+    my $arena   = $profile->build_arena(
+        transport  => 'wire',
+        relay_url  => $opt{relay_url},
+        grant_kind => $opt{grant_kind},
+        seed       => $opt{seed},
+    );
+    $arena->reset;
+
+    printf "adversary replay against %s (profile %s)\n", $opt{relay_url}, $opt{profile};
+
+    my $violations = 0;
+    my $index      = 0;
+    for my $action (@{$scenario->{actions}}) {
+        $index++;
+        if (!(ref $action eq 'HASH' && defined $action->{type})) {
+            print {*STDERR} "action $index must be a mapping with a type\n";
+            return 2;
+        }
+
+        my $observations = $arena->apply({type => $action->{type}, payload => $action->{payload} || {}});
+        my ($outcome)    = grep { $_->{type} eq 'relay_outcome' } @{$observations};
+        my $accepted     = $outcome ? ($outcome->{payload}{accepted} ? 1 : 0) : undef;
+        my $reason       = $outcome ? ($outcome->{payload}{reason} // q{})    : q{};
+
+        my $status = _classify($action->{expect}, $accepted);
+        if ($status eq 'VULNERABLE') {
+            $violations++;
+        }
+
+        printf "  [%d] %-16s accepted=%s %-11s%s\n",
+            $index, $action->{type}, (defined $accepted ? $accepted : 'n/a'), $status,
+            (length $reason ? " ($reason)" : q{});
+    }
+
+    if ($violations) {
+        printf "FAIL: relay failed to defend %d action(s)\n", $violations;
+        return 1;
+    }
+    print "PASS: relay defended every attack action as expected\n";
     return 0;
-  }
-
-  if (!(defined $opt{relay_url} && length $opt{relay_url})) {
-    print {*STDERR} "--relay-url is required\n";
-    return 2;
-  }
-  if (!(defined $opt{scenario} && length $opt{scenario})) {
-    print {*STDERR} "--scenario is required\n";
-    return 2;
-  }
-
-  my $scenario = YAML::PP->new(boolean => 'perl', schema => ['Core'])->load_file($opt{scenario});
-  if (!(ref $scenario eq 'HASH' && ref $scenario->{actions} eq 'ARRAY' && @{$scenario->{actions}})) {
-    print {*STDERR} "scenario must be a mapping with a non-empty 'actions' list\n";
-    return 2;
-  }
-
-  my $profile = Overnet::Burner::Adversary::Profile->resolve($opt{profile});
-  my $arena   = $profile->build_arena(
-    transport  => 'wire',
-    relay_url  => $opt{relay_url},
-    grant_kind => $opt{grant_kind},
-    seed       => $opt{seed},
-  );
-  $arena->reset;
-
-  printf "adversary replay against %s (profile %s)\n", $opt{relay_url}, $opt{profile};
-
-  my $violations = 0;
-  my $index      = 0;
-  for my $action (@{$scenario->{actions}}) {
-    $index++;
-    if (!(ref $action eq 'HASH' && defined $action->{type})) {
-      print {*STDERR} "action $index must be a mapping with a type\n";
-      return 2;
-    }
-
-    my $observations = $arena->apply({type => $action->{type}, payload => $action->{payload} || {}});
-    my ($outcome)    = grep { $_->{type} eq 'relay_outcome' } @{$observations};
-    my $accepted     = $outcome ? ($outcome->{payload}{accepted} ? 1 : 0) : undef;
-    my $reason       = $outcome ? ($outcome->{payload}{reason} // q{})    : q{};
-
-    my $status = _classify($action->{expect}, $accepted);
-    if ($status eq 'VULNERABLE') {
-      $violations++;
-    }
-
-    printf "  [%d] %-16s accepted=%s %-11s%s\n",
-      $index, $action->{type}, (defined $accepted ? $accepted : 'n/a'), $status,
-      (length $reason ? " ($reason)" : q{});
-  }
-
-  if ($violations) {
-    printf "FAIL: relay failed to defend %d action(s)\n", $violations;
-    return 1;
-  }
-  print "PASS: relay defended every attack action as expected\n";
-  return 0;
 }
 
 # Compare the relay's decision to the action's optional expectation. An action
@@ -105,21 +105,21 @@ sub run {
 # VULNERABLE result (the relay failed to defend); the reverse is a benign WARN;
 # an action with no expectation is INFO.
 sub _classify {
-  my ($expect, $accepted) = @_;
+    my ($expect, $accepted) = @_;
 
-  if (!(ref $expect eq 'HASH' && exists $expect->{accepted})) {
-    return 'INFO';
-  }
-  my $want = $expect->{accepted} ? 1 : 0;
-  my $got  = $accepted           ? 1 : 0;
-  if ($want == $got) {
-    return 'DEFENDED';
-  }
-  return $want == 0 ? 'VULNERABLE' : 'WARN';
+    if (!(ref $expect eq 'HASH' && exists $expect->{accepted})) {
+        return 'INFO';
+    }
+    my $want = $expect->{accepted} ? 1 : 0;
+    my $got  = $accepted           ? 1 : 0;
+    if ($want == $got) {
+        return 'DEFENDED';
+    }
+    return $want == 0 ? 'VULNERABLE' : 'WARN';
 }
 
 sub _usage {
-  return <<'USAGE';
+    return <<'USAGE';
 Usage: overnet-burner-adversary-replay --relay-url URL --scenario FILE [options]
 
   --relay-url URL    the ws:// endpoint of the relay to drive (required)

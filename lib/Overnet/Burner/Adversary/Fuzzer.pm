@@ -22,241 +22,241 @@ has operators     => (is => 'ro');
 has max_variants  => (is => 'ro');
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  if (ref($args{arena_factory}) ne 'CODE') {
-    croak "arena_factory must be a code reference returning a fresh arena\n";
-  }
-
-  my $operators = defined $args{operators} ? $args{operators} : _default_operators();
-  if (ref($operators) ne 'ARRAY') {
-    croak "operators must be an array reference of code references\n";
-  }
-  for my $operator (@{$operators}) {
-    if (ref($operator) ne 'CODE') {
-      croak "each operator must be a code reference\n";
+    if (ref($args{arena_factory}) ne 'CODE') {
+        croak "arena_factory must be a code reference returning a fresh arena\n";
     }
-  }
 
-  my $max_variants = defined $args{max_variants} ? $args{max_variants} : $DEFAULT_MAX_VARIANTS;
-  if (!(!ref($max_variants) && $max_variants =~ /\A[1-9][0-9]*\z/mxs)) {
-    croak "max_variants must be a positive integer\n";
-  }
+    my $operators = defined $args{operators} ? $args{operators} : _default_operators();
+    if (ref($operators) ne 'ARRAY') {
+        croak "operators must be an array reference of code references\n";
+    }
+    for my $operator (@{$operators}) {
+        if (ref($operator) ne 'CODE') {
+            croak "each operator must be a code reference\n";
+        }
+    }
 
-  my $oracle = defined $args{oracle} ? $args{oracle} : Overnet::Burner::Adversary::Oracle->new;
+    my $max_variants = defined $args{max_variants} ? $args{max_variants} : $DEFAULT_MAX_VARIANTS;
+    if (!(!ref($max_variants) && $max_variants =~ /\A[1-9][0-9]*\z/mxs)) {
+        croak "max_variants must be a positive integer\n";
+    }
 
-  return {
-    arena_factory => $args{arena_factory},
-    oracle        => $oracle,
-    operators     => [@{$operators}],
-    max_variants  => $max_variants,
-  };
+    my $oracle = defined $args{oracle} ? $args{oracle} : Overnet::Burner::Adversary::Oracle->new;
+
+    return {
+        arena_factory => $args{arena_factory},
+        oracle        => $oracle,
+        operators     => [@{$operators}],
+        max_variants  => $max_variants,
+    };
 }
 
 sub explore {
-  my ($self, %args) = @_;
-  my $base = $args{base};
-  if (ref($base) ne 'ARRAY') {
-    croak "base must be an array reference of actions\n";
-  }
-  for my $action (@{$base}) {
-    if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
-      croak "each base action must be an object with a type\n";
+    my ($self, %args) = @_;
+    my $base = $args{base};
+    if (ref($base) ne 'ARRAY') {
+        croak "base must be an array reference of actions\n";
     }
-  }
-  my $ground_truth = defined $args{ground_truth} ? $args{ground_truth} : {};
-  if (ref($ground_truth) ne 'HASH') {
-    croak "ground_truth must be an object\n";
-  }
-  my $seed = defined $args{seed} ? $args{seed} : '1';
-
-  my @variants = $self->_variants($base);
-
-  my $total    = scalar @variants;
-  my @explored = @variants;
-  if ($total > $self->max_variants) {
-    @explored = @variants[0 .. $self->max_variants - 1];
-  }
-
-  my @findings;
-  my @errors;
-  for my $variant (@explored) {
-    my $outcome = eval { $self->_run_variant($variant, $ground_truth, $seed) };
-    if (!$outcome) {
-      push @errors, {label => $variant->{label}, message => _one_line($EVAL_ERROR)};
-      next;
+    for my $action (@{$base}) {
+        if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
+            croak "each base action must be an object with a type\n";
+        }
     }
-    if ($outcome->{verdict}{violated}) {
-      push @findings,
-        {
-        label   => $variant->{label},
-        actions => $variant->{actions},
-        verdict => $outcome->{verdict},
-        };
+    my $ground_truth = defined $args{ground_truth} ? $args{ground_truth} : {};
+    if (ref($ground_truth) ne 'HASH') {
+        croak "ground_truth must be an object\n";
     }
-  }
+    my $seed = defined $args{seed} ? $args{seed} : '1';
 
-  return {
-    explored       => scalar @explored,
-    total_variants => $total,
-    truncated      => $total - scalar @explored,
-    findings       => \@findings,
-    errors         => \@errors,
-  };
+    my @variants = $self->_variants($base);
+
+    my $total    = scalar @variants;
+    my @explored = @variants;
+    if ($total > $self->max_variants) {
+        @explored = @variants[0 .. $self->max_variants - 1];
+    }
+
+    my @findings;
+    my @errors;
+    for my $variant (@explored) {
+        my $outcome = eval { $self->_run_variant($variant, $ground_truth, $seed) };
+        if (!$outcome) {
+            push @errors, {label => $variant->{label}, message => _one_line($EVAL_ERROR)};
+            next;
+        }
+        if ($outcome->{verdict}{violated}) {
+            push @findings,
+                {
+                label   => $variant->{label},
+                actions => $variant->{actions},
+                verdict => $outcome->{verdict},
+                };
+        }
+    }
+
+    return {
+        explored       => scalar @explored,
+        total_variants => $total,
+        truncated      => $total - scalar @explored,
+        findings       => \@findings,
+        errors         => \@errors,
+    };
 }
 
 sub _run_variant {
-  my ($self, $variant, $ground_truth, $seed) = @_;
-  my $driver = Overnet::Burner::Adversary::Driver::Scripted->new(actions => $variant->{actions});
-  return Overnet::Burner::Adversary::Runner->new->run(
-    driver       => $driver,
-    arena        => $self->arena_factory->(),
-    oracle       => $self->oracle,
-    ground_truth => $ground_truth,
-    session_id   => "fuzz-$variant->{label}",
-    seed         => $seed,
-  );
+    my ($self, $variant, $ground_truth, $seed) = @_;
+    my $driver = Overnet::Burner::Adversary::Driver::Scripted->new(actions => $variant->{actions});
+    return Overnet::Burner::Adversary::Runner->new->run(
+        driver       => $driver,
+        arena        => $self->arena_factory->(),
+        oracle       => $self->oracle,
+        ground_truth => $ground_truth,
+        session_id   => "fuzz-$variant->{label}",
+        seed         => $seed,
+    );
 }
 
 # Build the deterministic variant list: the unchanged base first, then every
 # operator's mutants in a stable order, deduplicated by canonical action digest
 # so the same structural mutant is never explored twice.
 sub _variants {
-  my ($self, $base) = @_;
+    my ($self, $base) = @_;
 
-  my @candidates = ({label => 'identity', actions => _copy($base)});
-  for my $operator (@{$self->operators}) {
-    my $mutants = $operator->($base);
-    if (ref($mutants) ne 'ARRAY') {
-      croak "operator must return an array reference of mutants\n";
+    my @candidates = ({label => 'identity', actions => _copy($base)});
+    for my $operator (@{$self->operators}) {
+        my $mutants = $operator->($base);
+        if (ref($mutants) ne 'ARRAY') {
+            croak "operator must return an array reference of mutants\n";
+        }
+        for my $mutant (@{$mutants}) {
+            if (
+                !(
+                       ref($mutant) eq 'HASH'
+                    && defined $mutant->{label}
+                    && !ref($mutant->{label})
+                    && length $mutant->{label}
+                    && ref($mutant->{actions}) eq 'ARRAY'
+                )
+            ) {
+                croak "each mutant must have a label and an actions array reference\n";
+            }
+            push @candidates, {label => $mutant->{label}, actions => _copy($mutant->{actions})};
+        }
     }
-    for my $mutant (@{$mutants}) {
-      if (
-        !(
-             ref($mutant) eq 'HASH'
-          && defined $mutant->{label}
-          && !ref($mutant->{label})
-          && length $mutant->{label}
-          && ref($mutant->{actions}) eq 'ARRAY'
-        )
-      ) {
-        croak "each mutant must have a label and an actions array reference\n";
-      }
-      push @candidates, {label => $mutant->{label}, actions => _copy($mutant->{actions})};
+
+    my @ordered = sort { _variant_order($a, $b) } @candidates;
+
+    my %seen;
+    my @unique;
+    for my $variant (@ordered) {
+        my $digest = $JSON->encode($variant->{actions});
+        if ($seen{$digest}++) {
+            next;
+        }
+        push @unique, $variant;
     }
-  }
 
-  my @ordered = sort { _variant_order($a, $b) } @candidates;
-
-  my %seen;
-  my @unique;
-  for my $variant (@ordered) {
-    my $digest = $JSON->encode($variant->{actions});
-    if ($seen{$digest}++) {
-      next;
-    }
-    push @unique, $variant;
-  }
-
-  return @unique;
+    return @unique;
 }
 
 # The base scenario always sorts first; the rest sort by label so exploration is
 # reproducible and the variant budget always drops the same tail.
 sub _variant_order {
-  my ($one, $two) = @_;
-  my $one_base = $one->{label} eq 'identity' ? 0 : 1;
-  my $two_base = $two->{label} eq 'identity' ? 0 : 1;
-  if ($one_base != $two_base) {
-    return $one_base <=> $two_base;
-  }
-  return $one->{label} cmp $two->{label};
+    my ($one, $two) = @_;
+    my $one_base = $one->{label} eq 'identity' ? 0 : 1;
+    my $two_base = $two->{label} eq 'identity' ? 0 : 1;
+    if ($one_base != $two_base) {
+        return $one_base <=> $two_base;
+    }
+    return $one->{label} cmp $two->{label};
 }
 
 sub _default_operators {
-  return [\&_op_drop, \&_op_duplicate, \&_op_swap_adjacent, \&_op_collide_created_at];
+    return [\&_op_drop, \&_op_duplicate, \&_op_swap_adjacent, \&_op_collide_created_at];
 }
 
 sub _op_drop {
-  my ($actions) = @_;
-  my @mutants;
-  for my $index (0 .. $#{$actions}) {
-    my @mutant = @{$actions};
-    splice @mutant, $index, 1;
-    push @mutants, {label => "drop\@$index", actions => \@mutant};
-  }
-  return \@mutants;
+    my ($actions) = @_;
+    my @mutants;
+    for my $index (0 .. $#{$actions}) {
+        my @mutant = @{$actions};
+        splice @mutant, $index, 1;
+        push @mutants, {label => "drop\@$index", actions => \@mutant};
+    }
+    return \@mutants;
 }
 
 sub _op_duplicate {
-  my ($actions) = @_;
-  my @mutants;
-  for my $index (0 .. $#{$actions}) {
-    my @mutant = @{$actions};
-    splice @mutant, $index, 0, $actions->[$index];
-    push @mutants, {label => "dup\@$index", actions => \@mutant};
-  }
-  return \@mutants;
+    my ($actions) = @_;
+    my @mutants;
+    for my $index (0 .. $#{$actions}) {
+        my @mutant = @{$actions};
+        splice @mutant, $index, 0, $actions->[$index];
+        push @mutants, {label => "dup\@$index", actions => \@mutant};
+    }
+    return \@mutants;
 }
 
 sub _op_swap_adjacent {
-  my ($actions) = @_;
-  my @mutants;
-  for my $index (0 .. $#{$actions} - 1) {
-    my @mutant = @{$actions};
-    @mutant[$index, $index + 1] = @mutant[$index + 1, $index];
-    push @mutants, {label => "swap\@$index", actions => \@mutant};
-  }
-  return \@mutants;
+    my ($actions) = @_;
+    my @mutants;
+    for my $index (0 .. $#{$actions} - 1) {
+        my @mutant = @{$actions};
+        @mutant[$index, $index + 1] = @mutant[$index + 1, $index];
+        push @mutants, {label => "swap\@$index", actions => \@mutant};
+    }
+    return \@mutants;
 }
 
 # Force two events to share a created_at, collapsing the ordering the system
 # would otherwise rely on. This is the mutation that probes replay and
 # same-second-convergence defects.
 sub _op_collide_created_at {
-  my ($actions) = @_;
-  my @timed = grep { _has_created_at($actions->[$_]) } 0 .. $#{$actions};
+    my ($actions) = @_;
+    my @timed = grep { _has_created_at($actions->[$_]) } 0 .. $#{$actions};
 
-  my @mutants;
-  for my $i (0 .. $#timed) {
-    for my $j ($i + 1 .. $#timed) {
-      my $early  = $timed[$i];
-      my $later  = $timed[$j];
-      my @mutant = map { _copy($_) } @{$actions};
-      $mutant[$later]{payload}{created_at} = $actions->[$early]{payload}{created_at};
-      push @mutants, {label => "collide\@$early:$later", actions => \@mutant};
+    my @mutants;
+    for my $i (0 .. $#timed) {
+        for my $j ($i + 1 .. $#timed) {
+            my $early  = $timed[$i];
+            my $later  = $timed[$j];
+            my @mutant = map { _copy($_) } @{$actions};
+            $mutant[$later]{payload}{created_at} = $actions->[$early]{payload}{created_at};
+            push @mutants, {label => "collide\@$early:$later", actions => \@mutant};
+        }
     }
-  }
-  return \@mutants;
+    return \@mutants;
 }
 
 sub _has_created_at {
-  my ($action) = @_;
-  return
-       ref($action) eq 'HASH'
-    && ref($action->{payload}) eq 'HASH'
-    && defined $action->{payload}{created_at}
-    && !ref($action->{payload}{created_at}) ? 1 : 0;
+    my ($action) = @_;
+    return
+           ref($action) eq 'HASH'
+        && ref($action->{payload}) eq 'HASH'
+        && defined $action->{payload}{created_at}
+        && !ref($action->{payload}{created_at}) ? 1 : 0;
 }
 
 sub _one_line {
-  my ($message) = @_;
-  my $text = defined $message ? "$message" : 'unknown error';
-  $text =~ s/\s+/ /gmxs;
-  $text =~ s/\A\s+|\s+\z//gmxs;
-  return $text;
+    my ($message) = @_;
+    my $text = defined $message ? "$message" : 'unknown error';
+    $text =~ s/\s+/ /gmxs;
+    $text =~ s/\A\s+|\s+\z//gmxs;
+    return $text;
 }
 
 sub _copy {
-  my ($value) = @_;
-  if (ref($value) eq 'HASH') {
-    return {map { $_ => _copy($value->{$_}) } keys %{$value}};
-  }
-  if (ref($value) eq 'ARRAY') {
-    return [map { _copy($_) } @{$value}];
-  }
-  return $value;
+    my ($value) = @_;
+    if (ref($value) eq 'HASH') {
+        return {map { $_ => _copy($value->{$_}) } keys %{$value}};
+    }
+    if (ref($value) eq 'ARRAY') {
+        return [map { _copy($_) } @{$value}];
+    }
+    return $value;
 }
 
 1;

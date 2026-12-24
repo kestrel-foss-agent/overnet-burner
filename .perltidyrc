@@ -1,7 +1,7 @@
 # Overnet Perl::Tidy configuration.
 
--i=2
--ci=2
+-i=4
+-ci=4
 -l=120
 -nt
 

@@ -19,186 +19,186 @@ has arena_baseline_ref => (is => 'ro');
 has _steps             => (is => 'lazy', init_arg => undef);
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = _constructor_args_hash(@args);
+    my ($class, @args) = @_;
+    my %args = _constructor_args_hash(@args);
 
-  for my $field (qw(session_id seed arena_baseline_ref)) {
-    if (!(defined $args{$field} && !ref($args{$field}) && length $args{$field})) {
-      croak "$field is required\n";
+    for my $field (qw(session_id seed arena_baseline_ref)) {
+        if (!(defined $args{$field} && !ref($args{$field}) && length $args{$field})) {
+            croak "$field is required\n";
+        }
     }
-  }
 
-  return {
-    session_id         => $args{session_id},
-    seed               => $args{seed},
-    arena_baseline_ref => $args{arena_baseline_ref},
-  };
+    return {
+        session_id         => $args{session_id},
+        seed               => $args{seed},
+        arena_baseline_ref => $args{arena_baseline_ref},
+    };
 }
 
 # A fresh session opens with a single session_open meta record carrying the
 # seed and arena baseline; from_jsonl replaces the step list wholesale.
 sub _build__steps {
-  my ($self) = @_;
-  return [
-    {
-      record_version => $RECORD_VERSION,
-      session_id     => $self->session_id,
-      seq            => 0,
-      kind           => 'meta',
-      type           => 'session_open',
-      payload        => {
-        seed               => $self->seed,
-        arena_baseline_ref => $self->arena_baseline_ref,
-      },
-    },
-  ];
+    my ($self) = @_;
+    return [
+        {
+            record_version => $RECORD_VERSION,
+            session_id     => $self->session_id,
+            seq            => 0,
+            kind           => 'meta',
+            type           => 'session_open',
+            payload        => {
+                seed               => $self->seed,
+                arena_baseline_ref => $self->arena_baseline_ref,
+            },
+        },
+    ];
 }
 
 sub _constructor_args_hash {
-  my (@args) = @_;
-  return %{$args[0]} if @args == 1 && ref($args[0]) eq 'HASH';
-  return @args       if @args % 2 == 0;
-  croak "constructor arguments must be a hash or hash reference\n";
+    my (@args) = @_;
+    return %{$args[0]} if @args == 1 && ref($args[0]) eq 'HASH';
+    return @args       if @args % 2 == 0;
+    croak "constructor arguments must be a hash or hash reference\n";
 }
 
 sub append_action {
-  my ($self, %args) = @_;
-  return $self->_append('action', $args{type}, $args{payload});
+    my ($self, %args) = @_;
+    return $self->_append('action', $args{type}, $args{payload});
 }
 
 sub append_observation {
-  my ($self, %args) = @_;
-  return $self->_append('observation', $args{type}, $args{payload});
+    my ($self, %args) = @_;
+    return $self->_append('observation', $args{type}, $args{payload});
 }
 
 sub _append {
-  my ($self, $kind, $type, $payload) = @_;
-  if (!(defined $type && !ref($type) && length $type)) {
-    croak "step type is required\n";
-  }
-  if (defined $payload && ref($payload) ne 'HASH') {
-    croak "step payload must be an object\n";
-  }
+    my ($self, $kind, $type, $payload) = @_;
+    if (!(defined $type && !ref($type) && length $type)) {
+        croak "step type is required\n";
+    }
+    if (defined $payload && ref($payload) ne 'HASH') {
+        croak "step payload must be an object\n";
+    }
 
-  my $steps = $self->_steps;
-  my $rec   = {
-    record_version => $RECORD_VERSION,
-    session_id     => $self->session_id,
-    seq            => scalar @{$steps},
-    kind           => $kind,
-    type           => $type,
-    payload        => $payload || {},
-  };
+    my $steps = $self->_steps;
+    my $rec   = {
+        record_version => $RECORD_VERSION,
+        session_id     => $self->session_id,
+        seq            => scalar @{$steps},
+        kind           => $kind,
+        type           => $type,
+        payload        => $payload || {},
+    };
 
-  my ($ok, $error) = _record_rule_violation($rec);
-  if (!$ok) {
-    croak "refusing to append an invalid session record: $error\n";
-  }
+    my ($ok, $error) = _record_rule_violation($rec);
+    if (!$ok) {
+        croak "refusing to append an invalid session record: $error\n";
+    }
 
-  push @{$steps}, $rec;
-  return $rec;
+    push @{$steps}, $rec;
+    return $rec;
 }
 
 sub steps {
-  my ($self) = @_;
-  return [map { _copy_record($_) } @{$self->_steps}];
+    my ($self) = @_;
+    return [map { _copy_record($_) } @{$self->_steps}];
 }
 
 sub steps_of_kind {
-  my ($self, $kind) = @_;
-  return [map { _copy_record($_) } grep { $_->{kind} eq $kind } @{$self->_steps}];
+    my ($self, $kind) = @_;
+    return [map { _copy_record($_) } grep { $_->{kind} eq $kind } @{$self->_steps}];
 }
 
 sub _copy_record {
-  my ($rec) = @_;
-  return {%{$rec}};
+    my ($rec) = @_;
+    return {%{$rec}};
 }
 
 sub to_jsonl {
-  my ($self) = @_;
-  return join q{}, map { $JSON->encode($_) . "\n" } @{$self->_steps};
+    my ($self) = @_;
+    return join q{}, map { $JSON->encode($_) . "\n" } @{$self->_steps};
 }
 
 sub from_jsonl {
-  my ($class, $text) = @_;
-  if (!(defined $text && !ref($text))) {
-    croak "session JSONL text is required\n";
-  }
-
-  my @records;
-  for my $line (split /\n/mxs, $text) {
-    if (!length $line) {
-      next;
+    my ($class, $text) = @_;
+    if (!(defined $text && !ref($text))) {
+        croak "session JSONL text is required\n";
     }
-    my $rec = $JSON->decode($line);
-    my ($ok, $error) = _record_rule_violation($rec);
-    if (!$ok) {
-      croak "invalid session record: $error\n";
+
+    my @records;
+    for my $line (split /\n/mxs, $text) {
+        if (!length $line) {
+            next;
+        }
+        my $rec = $JSON->decode($line);
+        my ($ok, $error) = _record_rule_violation($rec);
+        if (!$ok) {
+            croak "invalid session record: $error\n";
+        }
+        push @records, $rec;
     }
-    push @records, $rec;
-  }
 
-  my $meta = $records[0];
-  if (!(ref($meta) eq 'HASH' && $meta->{kind} eq 'meta' && $meta->{type} eq 'session_open')) {
-    croak "session JSONL must begin with a session_open meta record\n";
-  }
+    my $meta = $records[0];
+    if (!(ref($meta) eq 'HASH' && $meta->{kind} eq 'meta' && $meta->{type} eq 'session_open')) {
+        croak "session JSONL must begin with a session_open meta record\n";
+    }
 
-  my $self = $class->new(
-    session_id         => $meta->{session_id},
-    seed               => $meta->{payload}{seed},
-    arena_baseline_ref => $meta->{payload}{arena_baseline_ref},
-  );
+    my $self = $class->new(
+        session_id         => $meta->{session_id},
+        seed               => $meta->{payload}{seed},
+        arena_baseline_ref => $meta->{payload}{arena_baseline_ref},
+    );
 
-  _assert_contiguous_seq(\@records);
-  $self->{_steps} = [@records];
-  return $self;
+    _assert_contiguous_seq(\@records);
+    $self->{_steps} = [@records];
+    return $self;
 }
 
 sub validate_record {
-  my ($class, $rec) = @_;
-  return _record_rule_violation($rec);
+    my ($class, $rec) = @_;
+    return _record_rule_violation($rec);
 }
 
 sub _record_rule_violation {
-  my ($rec) = @_;
-  if (ref($rec) ne 'HASH') {
-    return (0, 'record must be an object');
-  }
-  if (!(defined $rec->{record_version} && $rec->{record_version} eq $RECORD_VERSION)) {
-    return (0, "record_version must be $RECORD_VERSION");
-  }
-  for my $field (qw(session_id type)) {
-    if (!(defined $rec->{$field} && !ref($rec->{$field}) && length $rec->{$field})) {
-      return (0, "$field is required");
+    my ($rec) = @_;
+    if (ref($rec) ne 'HASH') {
+        return (0, 'record must be an object');
     }
-  }
+    if (!(defined $rec->{record_version} && $rec->{record_version} eq $RECORD_VERSION)) {
+        return (0, "record_version must be $RECORD_VERSION");
+    }
+    for my $field (qw(session_id type)) {
+        if (!(defined $rec->{$field} && !ref($rec->{$field}) && length $rec->{$field})) {
+            return (0, "$field is required");
+        }
+    }
 
-  # Validate seq against a lexical copy: matching the stored value directly
-  # would cache a string form on it, producing a dualvar that some JSON
-  # backends then serialize as a string, breaking byte-stable round-trips.
-  my $seq = $rec->{seq};
-  if (!(defined $seq && !ref($seq) && $seq =~ /\A\d+\z/mxs)) {
-    return (0, 'seq must be a non-negative integer');
-  }
-  if (!(defined $rec->{kind} && $STEP_KIND{$rec->{kind}})) {
-    return (0, 'kind must be meta, action, or observation');
-  }
-  if (ref($rec->{payload}) ne 'HASH') {
-    return (0, 'payload must be an object');
-  }
-  return (1, undef);
+    # Validate seq against a lexical copy: matching the stored value directly
+    # would cache a string form on it, producing a dualvar that some JSON
+    # backends then serialize as a string, breaking byte-stable round-trips.
+    my $seq = $rec->{seq};
+    if (!(defined $seq && !ref($seq) && $seq =~ /\A\d+\z/mxs)) {
+        return (0, 'seq must be a non-negative integer');
+    }
+    if (!(defined $rec->{kind} && $STEP_KIND{$rec->{kind}})) {
+        return (0, 'kind must be meta, action, or observation');
+    }
+    if (ref($rec->{payload}) ne 'HASH') {
+        return (0, 'payload must be an object');
+    }
+    return (1, undef);
 }
 
 sub _assert_contiguous_seq {
-  my ($records) = @_;
-  my $expected = 0;
-  for my $rec (@{$records}) {
-    if ($rec->{seq} != $expected) {
-      croak "session records must have contiguous seq starting at 0\n";
+    my ($records) = @_;
+    my $expected = 0;
+    for my $rec (@{$records}) {
+        if ($rec->{seq} != $expected) {
+            croak "session records must have contiguous seq starting at 0\n";
+        }
+        $expected++;
     }
-    $expected++;
-  }
-  return;
+    return;
 }
 
 1;

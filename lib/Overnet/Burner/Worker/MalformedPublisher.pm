@@ -20,37 +20,37 @@ my $BAD_SIGNATURE = '0' x 128;
 no Moo;
 
 sub expected_role {
-  return 'malformed_publisher';
+    return 'malformed_publisher';
 }
 
 sub abuse_operation {
-  return 'malformed_publish';
+    return 'malformed_publish';
 }
 
 sub default_rate {
-  return 5;
+    return 5;
 }
 
 sub build_event {
-  my ($self, $key, $sequence) = @_;
+    my ($self, $key, $sequence) = @_;
 
-  my $event = $key->create_event(
-    kind    => 7800,
-    content => $JSON->encode(
-      {
-        provenance => {type => 'native'},
-        body       => {text => "overnet-burner malformed $sequence", sequence => $sequence, sent_at => time * 1000},
-      }
-    ),
-    tags => [['overnet_v', '0.1.0'], ['overnet_et', 'burner.publish'], ['v', '0.1.0'], ['t', 'burner.publish']],
-  );
+    my $event = $key->create_event(
+        kind    => 7800,
+        content => $JSON->encode(
+            {
+                provenance => {type => 'native'},
+                body => {text => "overnet-burner malformed $sequence", sequence => $sequence, sent_at => time * 1000},
+            }
+        ),
+        tags => [['overnet_v', '0.1.0'], ['overnet_et', 'burner.publish'], ['v', '0.1.0'], ['t', 'burner.publish']],
+    );
 
-  # The id is computed from the signed fields and is unchanged; only the
-  # signature is corrupted, so the event stays well-formed JSON and a
-  # conformant relay must reject it as invalid input rather than accept it.
-  $event->sig($BAD_SIGNATURE);
+    # The id is computed from the signed fields and is unchanged; only the
+    # signature is corrupted, so the event stays well-formed JSON and a
+    # conformant relay must reject it as invalid input rather than accept it.
+    $event->sig($BAD_SIGNATURE);
 
-  return $event;
+    return $event;
 }
 
 1;

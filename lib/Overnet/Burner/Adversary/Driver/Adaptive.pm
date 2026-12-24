@@ -11,120 +11,120 @@ has policy    => (is => 'ro', required => 1);
 has max_turns => (is => 'ro');
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  if (ref($args{policy}) ne 'CODE') {
-    croak "policy must be a code reference\n";
-  }
+    if (ref($args{policy}) ne 'CODE') {
+        croak "policy must be a code reference\n";
+    }
 
-  my $max_turns = defined $args{max_turns} ? $args{max_turns} : 1000;
-  if (!(!ref($max_turns) && $max_turns =~ /\A[1-9][0-9]*\z/mxs)) {
-    croak "max_turns must be a positive integer\n";
-  }
+    my $max_turns = defined $args{max_turns} ? $args{max_turns} : 1000;
+    if (!(!ref($max_turns) && $max_turns =~ /\A[1-9][0-9]*\z/mxs)) {
+        croak "max_turns must be a positive integer\n";
+    }
 
-  return {policy => $args{policy}, max_turns => $max_turns};
+    return {policy => $args{policy}, max_turns => $max_turns};
 }
 
 sub goal_seeking {
-  my ($class, %args) = @_;
+    my ($class, %args) = @_;
 
-  my $attempts = $args{attempts};
-  if (ref($attempts) ne 'ARRAY') {
-    croak "attempts must be an array reference of action batches\n";
-  }
-  for my $batch (@{$attempts}) {
-    if (ref($batch) ne 'ARRAY') {
-      croak "each attempt must be an array reference of actions\n";
+    my $attempts = $args{attempts};
+    if (ref($attempts) ne 'ARRAY') {
+        croak "attempts must be an array reference of action batches\n";
     }
-  }
-  if (defined $args{succeeded} && ref($args{succeeded}) ne 'CODE') {
-    croak "succeeded must be a code reference\n";
-  }
-  if (defined $args{on_success} && ref($args{on_success}) ne 'CODE') {
-    croak "on_success must be a code reference\n";
-  }
+    for my $batch (@{$attempts}) {
+        if (ref($batch) ne 'ARRAY') {
+            croak "each attempt must be an array reference of actions\n";
+        }
+    }
+    if (defined $args{succeeded} && ref($args{succeeded}) ne 'CODE') {
+        croak "succeeded must be a code reference\n";
+    }
+    if (defined $args{on_success} && ref($args{on_success}) ne 'CODE') {
+        croak "on_success must be a code reference\n";
+    }
 
-  my $policy = _goal_seeking_policy(
-    attempts   => [@{$attempts}],
-    succeeded  => $args{succeeded},
-    on_success => $args{on_success},
-  );
+    my $policy = _goal_seeking_policy(
+        attempts   => [@{$attempts}],
+        succeeded  => $args{succeeded},
+        on_success => $args{on_success},
+    );
 
-  return $class->new(
-    policy => $policy,
-    (defined $args{max_turns} ? (max_turns => $args{max_turns}) : ()),
-  );
+    return $class->new(
+        policy => $policy,
+        (defined $args{max_turns} ? (max_turns => $args{max_turns}) : ()),
+    );
 }
 
 sub next_actions {
-  my ($self, $session) = @_;
+    my ($self, $session) = @_;
 
-  my $turn = $self->{_turn} ||= 0;
-  if ($turn >= $self->max_turns) {
-    return [];
-  }
+    my $turn = $self->{_turn} ||= 0;
+    if ($turn >= $self->max_turns) {
+        return [];
+    }
 
-  my $observations = $session->steps_of_kind('observation');
-  my $seen         = $self->{_seen} ||= 0;
-  my @new          = @{$observations}[$seen .. $#{$observations}];
+    my $observations = $session->steps_of_kind('observation');
+    my $seen         = $self->{_seen} ||= 0;
+    my @new          = @{$observations}[$seen .. $#{$observations}];
 
-  my $context = {
-    session          => $session,
-    observations     => $observations,
-    new_observations => \@new,
-    turn             => $turn,
-    memory           => ($self->{_memory} ||= {}),
-  };
+    my $context = {
+        session          => $session,
+        observations     => $observations,
+        new_observations => \@new,
+        turn             => $turn,
+        memory           => ($self->{_memory} ||= {}),
+    };
 
-  my $actions = $self->policy->($context);
-  if (ref($actions) ne 'ARRAY') {
-    croak "policy must return an array reference of actions\n";
-  }
+    my $actions = $self->policy->($context);
+    if (ref($actions) ne 'ARRAY') {
+        croak "policy must return an array reference of actions\n";
+    }
 
-  $self->{_seen} = scalar @{$observations};
-  $self->{_turn} = $turn + 1;
+    $self->{_seen} = scalar @{$observations};
+    $self->{_turn} = $turn + 1;
 
-  return [map { _copy($_) } @{$actions}];
+    return [map { _copy($_) } @{$actions}];
 }
 
 sub _goal_seeking_policy {
-  my (%args)     = @_;
-  my $attempts   = $args{attempts};
-  my $succeeded  = $args{succeeded};
-  my $on_success = $args{on_success};
+    my (%args)     = @_;
+    my $attempts   = $args{attempts};
+    my $succeeded  = $args{succeeded};
+    my $on_success = $args{on_success};
 
-  return sub {
-    my ($context) = @_;
-    my $memory = $context->{memory};
+    return sub {
+        my ($context) = @_;
+        my $memory = $context->{memory};
 
-    if ($memory->{done}) {
-      return [];
-    }
-    if ($succeeded && $succeeded->($context)) {
-      $memory->{done} = 1;
-      return $on_success ? ($on_success->($context) || []) : [];
-    }
+        if ($memory->{done}) {
+            return [];
+        }
+        if ($succeeded && $succeeded->($context)) {
+            $memory->{done} = 1;
+            return $on_success ? ($on_success->($context) || []) : [];
+        }
 
-    my $cursor = $memory->{cursor} ||= 0;
-    if ($cursor >= scalar @{$attempts}) {
-      $memory->{done} = 1;
-      return [];
-    }
-    $memory->{cursor} = $cursor + 1;
-    return $attempts->[$cursor];
-  };
+        my $cursor = $memory->{cursor} ||= 0;
+        if ($cursor >= scalar @{$attempts}) {
+            $memory->{done} = 1;
+            return [];
+        }
+        $memory->{cursor} = $cursor + 1;
+        return $attempts->[$cursor];
+    };
 }
 
 sub _copy {
-  my ($value) = @_;
-  if (ref($value) eq 'HASH') {
-    return {map { $_ => _copy($value->{$_}) } keys %{$value}};
-  }
-  if (ref($value) eq 'ARRAY') {
-    return [map { _copy($_) } @{$value}];
-  }
-  return $value;
+    my ($value) = @_;
+    if (ref($value) eq 'HASH') {
+        return {map { $_ => _copy($value->{$_}) } keys %{$value}};
+    }
+    if (ref($value) eq 'ARRAY') {
+        return [map { _copy($_) } @{$value}];
+    }
+    return $value;
 }
 
 1;

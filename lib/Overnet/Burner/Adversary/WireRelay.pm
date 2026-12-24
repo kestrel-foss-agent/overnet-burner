@@ -19,67 +19,67 @@ has _pending  => (is => 'ro', default => sub { {} });
 no Moo;
 
 sub connect {    ## no critic (Subroutines::ProhibitBuiltinHomonyms)
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $client = Net::Nostr::Client->new;
-  $client->on(
-    ok => sub {
-      my ($event_id, $accepted, $message) = @_;
-      $self->_deliver($event_id, [$accepted ? 1 : 0, $message]);
-    }
-  );
-  $client->connect($self->relay_url);
-  $self->_client($client);
+    my $client = Net::Nostr::Client->new;
+    $client->on(
+        ok => sub {
+            my ($event_id, $accepted, $message) = @_;
+            $self->_deliver($event_id, [$accepted ? 1 : 0, $message]);
+        }
+    );
+    $client->connect($self->relay_url);
+    $self->_client($client);
 
-  return $self;
+    return $self;
 }
 
 sub submit {
-  my ($self, $event) = @_;
+    my ($self, $event) = @_;
 
-  my $client = $self->_client
-    or croak "WireRelay is not connected; call connect first\n";
+    my $client = $self->_client
+        or croak "WireRelay is not connected; call connect first\n";
 
-  my $event_id = $event->id;
-  my $waiter   = AnyEvent->condvar;
-  $self->_pending->{$event_id} = $waiter;
+    my $event_id = $event->id;
+    my $waiter   = AnyEvent->condvar;
+    $self->_pending->{$event_id} = $waiter;
 
-  my $timeout = $self->timeout;
-  my $timer   = AnyEvent->timer(
-    after => $timeout,
-    cb    => sub {
-      $self->_deliver($event_id, [undef, "timeout: no OK from relay within ${timeout}s"]);
-    },
-  );
+    my $timeout = $self->timeout;
+    my $timer   = AnyEvent->timer(
+        after => $timeout,
+        cb    => sub {
+            $self->_deliver($event_id, [undef, "timeout: no OK from relay within ${timeout}s"]);
+        },
+    );
 
-  $client->publish($event);
-  my $result = $waiter->recv;
-  undef $timer;
+    $client->publish($event);
+    my $result = $waiter->recv;
+    undef $timer;
 
-  return @{$result};
+    return @{$result};
 }
 
 # Hand a result to the waiter registered for an event id, if one is still
 # pending. Shared by the OK handler and the timeout timer; whichever fires first
 # claims the waiter and the other becomes a no-op.
 sub _deliver {
-  my ($self, $event_id, $payload) = @_;
-  my $waiter = delete $self->_pending->{$event_id};
-  if ($waiter) {
-    $waiter->send($payload);
-  }
-  return 1;
+    my ($self, $event_id, $payload) = @_;
+    my $waiter = delete $self->_pending->{$event_id};
+    if ($waiter) {
+        $waiter->send($payload);
+    }
+    return 1;
 }
 
 sub disconnect {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $client = $self->_client
-    or return 1;
-  $client->disconnect;
-  $self->_client(undef);
+    my $client = $self->_client
+        or return 1;
+    $client->disconnect;
+    $self->_client(undef);
 
-  return 1;
+    return 1;
 }
 
 1;

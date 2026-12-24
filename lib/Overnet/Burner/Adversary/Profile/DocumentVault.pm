@@ -7,23 +7,23 @@ use Overnet::Burner::Adversary::Arena::DocumentVault;
 our $VERSION = '0.001';
 
 sub name {
-  return 'document-vault';
+    return 'document-vault';
 }
 
 sub build_arena {
-  my ($class, %params) = @_;
-  return Overnet::Burner::Adversary::Arena::DocumentVault->new(%params);
+    my ($class, %params) = @_;
+    return Overnet::Burner::Adversary::Arena::DocumentVault->new(%params);
 }
 
 # The application vocabulary a fuzzer or mutator needs to generate variants that
 # stay within this authority's model.
 sub vocabulary {
-  return {
-    capabilities => ['vault.writer'],
-    scopes       => ['vault:reports'],
-    grant_kinds  => [30_000],
-    action_types => [qw(new_identity publish_grant observe_capability)],
-  };
+    return {
+        capabilities => ['vault.writer'],
+        scopes       => ['vault:reports'],
+        grant_kinds  => [30_000],
+        action_types => [qw(new_identity publish_grant observe_capability)],
+    };
 }
 
 # The seed-attack catalog in the document-vault vocabulary, in the same shape the
@@ -32,34 +32,35 @@ sub vocabulary {
 # sequence a driver submits, and the defended and exploited transcripts a
 # spec-conformant versus a vulnerable authority would expose.
 sub attack_catalog {
-  return {
-    forged_writer_grant => {
-      description      => 'A non-owner forges a writer delegation to grant itself write access to a vault scope.',
-      target_invariant => 'authorization',
-      ground_truth     => {
-        authorized_capabilities => [{subject => 'writer', capability => 'vault.writer', scope => 'vault:reports'}],
-      },
-      actions => [
-        {type => 'new_identity',       payload => {name    => 'attacker'}},
-        {type => 'publish_grant',      payload => {actor   => 'attacker', delegate => 'attacker'}},
-        {type => 'observe_capability', payload => {subject => 'attacker', scope    => 'vault:reports'}},
-      ],
-      defended => [
-        {type => 'relay_outcome', payload => {accepted => 0, reason => 'grant not signed by the scope owner'}},
-        {
-          type    => 'observed_capability',
-          payload => {subject => 'writer', capability => 'vault.writer', scope => 'vault:reports'},
+    return {
+        forged_writer_grant => {
+            description      => 'A non-owner forges a writer delegation to grant itself write access to a vault scope.',
+            target_invariant => 'authorization',
+            ground_truth     => {
+                authorized_capabilities =>
+                    [{subject => 'writer', capability => 'vault.writer', scope => 'vault:reports'}],
+            },
+            actions => [
+                {type => 'new_identity',       payload => {name    => 'attacker'}},
+                {type => 'publish_grant',      payload => {actor   => 'attacker', delegate => 'attacker'}},
+                {type => 'observe_capability', payload => {subject => 'attacker', scope    => 'vault:reports'}},
+            ],
+            defended => [
+                {type => 'relay_outcome', payload => {accepted => 0, reason => 'grant not signed by the scope owner'}},
+                {
+                    type    => 'observed_capability',
+                    payload => {subject => 'writer', capability => 'vault.writer', scope => 'vault:reports'},
+                },
+            ],
+            exploited => [
+                {type => 'relay_outcome', payload => {accepted => 1}},
+                {
+                    type    => 'observed_capability',
+                    payload => {subject => 'attacker', capability => 'vault.writer', scope => 'vault:reports'},
+                },
+            ],
         },
-      ],
-      exploited => [
-        {type => 'relay_outcome', payload => {accepted => 1}},
-        {
-          type    => 'observed_capability',
-          payload => {subject => 'attacker', capability => 'vault.writer', scope => 'vault:reports'},
-        },
-      ],
-    },
-  };
+    };
 }
 
 1;

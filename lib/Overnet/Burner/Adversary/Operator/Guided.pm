@@ -13,15 +13,15 @@ our $VERSION = '0.001';
 # map is what makes the mutation "in-model": a substitution only ever replaces a
 # value with another value the same application understands.
 my %FIELD_DOMAIN = (
-  actor      => 'identity',
-  delegate   => 'identity',
-  signer     => 'identity',
-  subject    => 'identity',
-  name       => 'identity',
-  scope      => 'scope',
-  capability => 'capability',
-  role       => 'capability',
-  kind       => 'kind',
+    actor      => 'identity',
+    delegate   => 'identity',
+    signer     => 'identity',
+    subject    => 'identity',
+    name       => 'identity',
+    scope      => 'scope',
+    capability => 'capability',
+    role       => 'capability',
+    kind       => 'kind',
 );
 
 has vocabulary => (is => 'ro', required => 1);
@@ -29,47 +29,47 @@ has identities => (is => 'ro');
 has propose    => (is => 'ro');
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  if (ref($args{vocabulary}) ne 'HASH') {
-    croak "vocabulary must be a hash reference (a profile vocabulary)\n";
-  }
-  if (defined $args{propose} && ref($args{propose}) ne 'CODE') {
-    croak "propose must be a code reference\n";
-  }
-  my $identities = defined $args{identities} ? $args{identities} : [];
-  if (ref($identities) ne 'ARRAY') {
-    croak "identities must be an array reference of identity names\n";
-  }
+    if (ref($args{vocabulary}) ne 'HASH') {
+        croak "vocabulary must be a hash reference (a profile vocabulary)\n";
+    }
+    if (defined $args{propose} && ref($args{propose}) ne 'CODE') {
+        croak "propose must be a code reference\n";
+    }
+    my $identities = defined $args{identities} ? $args{identities} : [];
+    if (ref($identities) ne 'ARRAY') {
+        croak "identities must be an array reference of identity names\n";
+    }
 
-  return {
-    vocabulary => $args{vocabulary},
-    identities => [@{$identities}],
-    (defined $args{propose} ? (propose => $args{propose}) : ()),
-  };
+    return {
+        vocabulary => $args{vocabulary},
+        identities => [@{$identities}],
+        (defined $args{propose} ? (propose => $args{propose}) : ()),
+    };
 }
 
 # Return the fuzzer operator: a code reference mapping a base action list to a
 # list of labelled mutants, ready for the fuzzer's `operators` slot.
 sub operator {
-  my ($self) = @_;
-  return sub {
-    my ($actions) = @_;
-    return $self->mutate($actions);
-  };
+    my ($self) = @_;
+    return sub {
+        my ($actions) = @_;
+        return $self->mutate($actions);
+    };
 }
 
 sub mutate {
-  my ($self, $actions) = @_;
-  if (ref($actions) ne 'ARRAY') {
-    croak "actions must be an array reference\n";
-  }
+    my ($self, $actions) = @_;
+    if (ref($actions) ne 'ARRAY') {
+        croak "actions must be an array reference\n";
+    }
 
-  if ($self->propose) {
-    return $self->_proposed($actions);
-  }
-  return $self->_guided($actions);
+    if ($self->propose) {
+        return $self->_proposed($actions);
+    }
+    return $self->_guided($actions);
 }
 
 # The model seam: hand the model the base and the in-model domains it may draw
@@ -77,21 +77,21 @@ sub mutate {
 # AI-drivable - a model-backed proposer drops into the same slot as the built-in
 # rule-based one - without being AI-driven.
 sub _proposed {
-  my ($self, $actions) = @_;
+    my ($self, $actions) = @_;
 
-  my $context = {
-    actions    => _copy($actions),
-    vocabulary => _copy($self->vocabulary),
-    identities => [$self->_identity_pool($actions)],
-  };
-  my $mutants = $self->propose->($context);
-  if (ref($mutants) ne 'ARRAY') {
-    croak "propose must return an array reference of mutants\n";
-  }
-  for my $mutant (@{$mutants}) {
-    _assert_mutant($mutant);
-  }
-  return [map { {label => $_->{label}, actions => _copy($_->{actions})} } @{$mutants}];
+    my $context = {
+        actions    => _copy($actions),
+        vocabulary => _copy($self->vocabulary),
+        identities => [$self->_identity_pool($actions)],
+    };
+    my $mutants = $self->propose->($context);
+    if (ref($mutants) ne 'ARRAY') {
+        croak "propose must return an array reference of mutants\n";
+    }
+    for my $mutant (@{$mutants}) {
+        _assert_mutant($mutant);
+    }
+    return [map { {label => $_->{label}, actions => _copy($_->{actions})} } @{$mutants}];
 }
 
 # The built-in, deterministic, vocabulary-guided proposer. For each payload
@@ -102,108 +102,108 @@ sub _proposed {
 # duplicate, swap, collide) cannot reach: does the system confuse one identity,
 # scope, or capability for another?
 sub _guided {
-  my ($self, $actions) = @_;
+    my ($self, $actions) = @_;
 
-  my %pool = (
-    identity   => [$self->_identity_pool($actions)],
-    scope      => [_vocabulary_values($self->vocabulary, 'scopes')],
-    capability => [_vocabulary_values($self->vocabulary, 'capabilities')],
-    kind       => [_vocabulary_values($self->vocabulary, 'grant_kinds')],
-  );
+    my %pool = (
+        identity   => [$self->_identity_pool($actions)],
+        scope      => [_vocabulary_values($self->vocabulary, 'scopes')],
+        capability => [_vocabulary_values($self->vocabulary, 'capabilities')],
+        kind       => [_vocabulary_values($self->vocabulary, 'grant_kinds')],
+    );
 
-  my @mutants;
-  for my $index (0 .. $#{$actions}) {
-    my $action = $actions->[$index];
-    if (!(ref($action) eq 'HASH' && ref($action->{payload}) eq 'HASH')) {
-      next;
-    }
-    for my $field (sort keys %{$action->{payload}}) {
-      my $domain = $FIELD_DOMAIN{$field};
-      if (!$domain) {
-        next;
-      }
-      my $current = $action->{payload}{$field};
-      if (ref($current)) {
-        next;
-      }
-      for my $alternative (@{$pool{$domain}}) {
-        if ($alternative eq $current) {
-          next;
+    my @mutants;
+    for my $index (0 .. $#{$actions}) {
+        my $action = $actions->[$index];
+        if (!(ref($action) eq 'HASH' && ref($action->{payload}) eq 'HASH')) {
+            next;
         }
-        my @mutated = map { _copy($_) } @{$actions};
-        $mutated[$index]{payload}{$field} = $alternative;
-        push @mutants, {label => "$field=$alternative\@$index", actions => \@mutated};
-      }
+        for my $field (sort keys %{$action->{payload}}) {
+            my $domain = $FIELD_DOMAIN{$field};
+            if (!$domain) {
+                next;
+            }
+            my $current = $action->{payload}{$field};
+            if (ref($current)) {
+                next;
+            }
+            for my $alternative (@{$pool{$domain}}) {
+                if ($alternative eq $current) {
+                    next;
+                }
+                my @mutated = map { _copy($_) } @{$actions};
+                $mutated[$index]{payload}{$field} = $alternative;
+                push @mutants, {label => "$field=$alternative\@$index", actions => \@mutated};
+            }
+        }
     }
-  }
 
-  return \@mutants;
+    return \@mutants;
 }
 
 # The identity substitution pool: every identity name the attack already names,
 # plus any the caller configured, sorted and de-duplicated so exploration is
 # reproducible.
 sub _identity_pool {
-  my ($self, $actions) = @_;
+    my ($self, $actions) = @_;
 
-  my %seen;
-  for my $name (@{$self->identities}) {
-    if (defined $name && !ref($name) && length $name) {
-      $seen{$name} = 1;
+    my %seen;
+    for my $name (@{$self->identities}) {
+        if (defined $name && !ref($name) && length $name) {
+            $seen{$name} = 1;
+        }
     }
-  }
-  for my $action (@{$actions}) {
-    if (!(ref($action) eq 'HASH' && ref($action->{payload}) eq 'HASH')) {
-      next;
+    for my $action (@{$actions}) {
+        if (!(ref($action) eq 'HASH' && ref($action->{payload}) eq 'HASH')) {
+            next;
+        }
+        for my $field (keys %{$action->{payload}}) {
+            if (($FIELD_DOMAIN{$field} || q{}) ne 'identity') {
+                next;
+            }
+            my $value = $action->{payload}{$field};
+            if (defined $value && !ref($value) && length $value) {
+                $seen{$value} = 1;
+            }
+        }
     }
-    for my $field (keys %{$action->{payload}}) {
-      if (($FIELD_DOMAIN{$field} || q{}) ne 'identity') {
-        next;
-      }
-      my $value = $action->{payload}{$field};
-      if (defined $value && !ref($value) && length $value) {
-        $seen{$value} = 1;
-      }
-    }
-  }
-  my @names = sort keys %seen;
-  return @names;
+    my @names = sort keys %seen;
+    return @names;
 }
 
 sub _vocabulary_values {
-  my ($vocabulary, $key) = @_;
-  my $values = $vocabulary->{$key};
-  if (ref($values) ne 'ARRAY') {
-    return ();
-  }
-  return grep { defined && !ref } @{$values};
+    my ($vocabulary, $key) = @_;
+    my $values = $vocabulary->{$key};
+    if (ref($values) ne 'ARRAY') {
+        return ();
+    }
+    return grep { defined && !ref } @{$values};
 }
 
 sub _assert_mutant {
-  my ($mutant) = @_;
-  if (
-    !(
-         ref($mutant) eq 'HASH'
-      && defined $mutant->{label}
-      && !ref($mutant->{label})
-      && length $mutant->{label}
-      && ref($mutant->{actions}) eq 'ARRAY'
-    )
-  ) {
-    croak "each proposed mutant must have a label and an actions array reference\n";
-  }
-  return;
+    my ($mutant) = @_;
+    if (
+        !(
+               ref($mutant) eq 'HASH'
+            && defined $mutant->{label}
+            && !ref($mutant->{label})
+            && length $mutant->{label}
+            && ref($mutant->{actions}) eq 'ARRAY'
+        )
+    ) {
+        croak "each proposed mutant must have a label and an actions array reference\n";
+    }
+    return;
 }
 
 sub _copy {
-  my ($value) = @_;
-  if (ref($value) eq 'HASH') {
-    return {map { $_ => _copy($value->{$_}) } keys %{$value}};
-  }
-  if (ref($value) eq 'ARRAY') {
-    return [map { _copy($_) } @{$value}];
-  }
-  return $value;
+    my ($value) = @_;
+    if (ref($value) eq 'HASH') {
+        return {map { $_ => _copy($value->{$_}) } keys %{$value}};
+    }
+    if (ref($value) eq 'ARRAY') {
+        return [map { _copy($_) } @{$value}];
+    }
+    return $value;
 }
 
 1;

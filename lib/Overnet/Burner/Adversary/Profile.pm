@@ -14,38 +14,38 @@ our $VERSION = '0.001';
 # stays application-neutral and takes a profile as input. The IRC hosted-channel
 # authority is the reference profile and the default.
 my %REGISTRY = (
-  'irc-hosted-channel' => 'Overnet::Burner::Adversary::Profile::IrcHostedChannel',
-  'document-vault'     => 'Overnet::Burner::Adversary::Profile::DocumentVault',
+    'irc-hosted-channel' => 'Overnet::Burner::Adversary::Profile::IrcHostedChannel',
+    'document-vault'     => 'Overnet::Burner::Adversary::Profile::DocumentVault',
 );
 my $DEFAULT_PROFILE = 'irc-hosted-channel';
 
 sub names {
-  return [sort keys %REGISTRY];
+    return [sort keys %REGISTRY];
 }
 
 sub default_name {
-  return $DEFAULT_PROFILE;
+    return $DEFAULT_PROFILE;
 }
 
 sub default_profile {
-  my ($class) = @_;
-  return $class->resolve($DEFAULT_PROFILE);
+    my ($class) = @_;
+    return $class->resolve($DEFAULT_PROFILE);
 }
 
 sub resolve {
-  my ($class, $name) = @_;
+    my ($class, $name) = @_;
 
-  if (!(defined $name && !ref($name) && length $name)) {
-    $name = $DEFAULT_PROFILE;
-  }
-  my $module = $REGISTRY{$name};
-  if (!$module) {
-    croak "unknown adversary profile: $name\n";
-  }
-  (my $path = "$module.pm") =~ s{::}{/}gmsx;
-  require $path;
+    if (!(defined $name && !ref($name) && length $name)) {
+        $name = $DEFAULT_PROFILE;
+    }
+    my $module = $REGISTRY{$name};
+    if (!$module) {
+        croak "unknown adversary profile: $name\n";
+    }
+    (my $path = "$module.pm") =~ s{::}{/}gmsx;
+    require $path;
 
-  return $module;
+    return $module;
 }
 
 1;

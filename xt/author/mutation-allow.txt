@@ -1,68 +1,68 @@
 # applicable is only ever consumed via `== 0` in _outcome_from_tally; negating
 # every increment flips the sign but preserves zero vs non-zero, so no input can
 # distinguish this mutant.
--    $tally{applicable}--;
-+    $tally{applicable}++;
+-        $tally{applicable}--;
++        $tally{applicable}++;
 
 # in_effect is only ever consumed via `== 0` in _outcome_from_tally; the sign
 # flip preserves zero vs non-zero and is therefore unobservable.
--    $tally{in_effect}--;
-+    $tally{in_effect}++;
+-        $tally{in_effect}--;
++        $tally{in_effect}++;
 
 # The && mutant only proceeds when exactly one of protocol/origin is a valid
 # non-empty string. But an undef/empty protocol can never equal a record's
 # non-empty protocol, and an undef/empty origin can never equal or prefix-match a
 # record's non-empty origin, so no record can apply and the outcome stays
 # unverified in both variants.
--  if (!_is_non_empty_string($protocol) && !_is_non_empty_string($origin)) {
-+  if (!_is_non_empty_string($protocol) || !_is_non_empty_string($origin)) {
+-    if (!_is_non_empty_string($protocol) && !_is_non_empty_string($origin)) {
++    if (!_is_non_empty_string($protocol) || !_is_non_empty_string($origin)) {
 
 # // and || differ only for a defined-but-false origin_match (0, '', '0'). Every
 # such value is `ne 'prefix'` whether kept by // or coerced to '' by ||, so the
 # `eq 'prefix'` test yields the same result for all inputs.
--  if (($body->{origin_match} || q{}) eq 'prefix') {
-+  if (($body->{origin_match} // q{}) eq 'prefix') {
+-    if (($body->{origin_match} || q{}) eq 'prefix') {
++    if (($body->{origin_match} // q{}) eq 'prefix') {
 
 # // and || differ only for a defined-but-false provenance type (0, '', '0').
 # Every such value is `ne 'adapted'` whether kept by // or coerced to '' by ||,
 # so the not_applicable decision is identical for all inputs.
--  if (!defined $provenance || ($provenance->{type} || q{}) ne 'adapted') {
-+  if (!defined $provenance || ($provenance->{type} // q{}) ne 'adapted') {
+-    if (!defined $provenance || ($provenance->{type} || q{}) ne 'adapted') {
++    if (!defined $provenance || ($provenance->{type} // q{}) ne 'adapted') {
 
 # excludes_key is only consumed via boolean truthiness in _outcome_from_tally
 # (`lists_key && excludes_key`); a sign flip preserves truthiness (non-zero stays
 # true, zero stays false), so it is unobservable.
--      $tally{excludes_key}--;
-+      $tally{excludes_key}++;
+-            $tally{excludes_key}--;
++            $tally{excludes_key}++;
 
 # _body_lists_key is only reached after _record_in_effect has confirmed pubkeys is
 # a well-formed ARRAY, so `ref $body->{pubkeys} eq 'ARRAY'` is always true here.
 # The guard then reduces to `!defined $pubkey` (orig) vs always-false (mutant);
 # when pubkey is undef the mutant merely falls through to a loop that also matches
 # nothing, yielding the same 0 result.
--  if (!(defined $pubkey || ref $body->{pubkeys} eq 'ARRAY')) {
-+  if (!(defined $pubkey && ref $body->{pubkeys} eq 'ARRAY')) {
+-    if (!(defined $pubkey || ref $body->{pubkeys} eq 'ARRAY')) {
++    if (!(defined $pubkey && ref $body->{pubkeys} eq 'ARRAY')) {
 
 # For undef content the JSON decode dies and is caught, returning undef; for a
 # reference the decode stringifies to a non-JSON value and also returns undef.
 # Both branches therefore yield undef for exactly the inputs the orig short
 # circuits on, so the early-return removal is unobservable.
--  if (!defined $content && ref $content) {
-+  if (!defined $content || ref $content) {
+-    if (!defined $content && ref $content) {
++    if (!defined $content || ref $content) {
 
 # lists_key is consumed via truthiness in _outcome_from_tally (`lists_key &&
 # excludes_key` and `lists_key ? 'authoritative' : 'forged'`); a sign flip
 # preserves truthiness and is therefore unobservable.
--      $tally{lists_key}--;
-+      $tally{lists_key}++;
+-            $tally{lists_key}--;
++            $tally{lists_key}++;
 
 # The mutant's `ref $pubkey && !defined $pubkey` is always false (a reference is
 # always defined), so the mutant rejects a pubkey only on regex mismatch. But any
 # reference stringifies to a non-hex value and undef stringifies to '', so both
 # already fail the 64-hex regex; the removed `ref`/`!defined` disjuncts are thus
 # redundant for every realistic pubkey and the acceptance decision is unchanged.
--    if (ref $pubkey && !defined $pubkey || $pubkey !~ /\A[0-9a-f]{64}\z/mxs) {
-+    if (ref $pubkey || !defined $pubkey || $pubkey !~ /\A[0-9a-f]{64}\z/mxs) {
+-        if (ref $pubkey && !defined $pubkey || $pubkey !~ /\A[0-9a-f]{64}\z/mxs) {
++        if (ref $pubkey || !defined $pubkey || $pubkey !~ /\A[0-9a-f]{64}\z/mxs) {
 
 
 # _probe rejects a probe whose --version output is empty. This mutant changes
@@ -74,25 +74,5 @@
 # variants return (`!length undef` is true under the mutant's &&), so no probe
 # result can distinguish them. (The identical-looking run_detached guard IS a real
 # gap and is killed by a dedicated test; only this _probe occurrence is equivalent.)
--  if ($status != 0 || !defined $output && !length $output) {
-+  if ($status != 0 || !defined $output || !length $output) {
-
-# `exec LIST or exit 127` vs `exec LIST and exit 127` differ only when exec fails
-# to launch the binary (exec returns). This module only runs a not-yet-validated
-# path in _probe (via detect); every other method runs $self->binary, which detect
-# has already proven launchable. On a failed exec the fall-through child inherits
-# the pipe as its STDOUT and writes nothing to it before terminating (detect,
-# _probe, and croak never print to STDOUT), so the parent reads empty output and
-# _probe's `!length $output` guard returns undef exactly as the `exit 127` path
-# would. No detection outcome changes.
--    exec {$argv[0]} @argv and exit 127;
-+    exec {$argv[0]} @argv or exit 127;
-
-# This branch runs only when `close $fh` is false, which for a `-|` pipe means the
-# child terminated abnormally (nonzero exit or signal), leaving $CHILD_ERROR ($?)
-# nonzero. Whenever $CHILD_ERROR is nonzero, both `$CHILD_ERROR || -1` and
-# `$CHILD_ERROR && -1` yield a nonzero value, and $status is only ever consumed via
-# `$status != 0`, so the outcome is identical. The two differ only if close fails
-# with $CHILD_ERROR == 0, which the child-termination path cannot produce.
--  my $status = close $fh ? 0 : ($CHILD_ERROR && -1);
-+  my $status = close $fh ? 0 : ($CHILD_ERROR || -1);
+-    if ($status != 0 || !defined $output && !length $output) {
++    if ($status != 0 || !defined $output || !length $output) {

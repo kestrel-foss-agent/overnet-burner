@@ -65,109 +65,109 @@ YAML
 _rewrite($scenario, '__IMAGE__', $fake_image);
 
 subtest 'virtual-provisioned workers boot VMs and run over ssh' => sub {
-  local $ENV{OVERNET_BURNER_TEST_REMAP_FROM} = File::Spec->catdir($tmp, 'runs');
-  local $ENV{OVERNET_BURNER_TEST_REMAP_TO}   = File::Spec->catdir($tmp, 'guest-fs', 'runs');
+    local $ENV{OVERNET_BURNER_TEST_REMAP_FROM} = File::Spec->catdir($tmp, 'runs');
+    local $ENV{OVERNET_BURNER_TEST_REMAP_TO}   = File::Spec->catdir($tmp, 'guest-fs', 'runs');
 
-  my $run_id = 'virtual-run-001';
-  my $output =
-    `$^X $bin run --scenario $scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
-  is $?, 0, 'the run completes on virtual guests' or diag($output);
+    my $run_id = 'virtual-run-001';
+    my $output =
+        `$^X $bin run --scenario $scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
+    is $?, 0, 'the run completes on virtual guests' or diag($output);
 
-  my $run_dir = File::Spec->catdir($tmp, 'runs', $run_id);
+    my $run_dir = File::Spec->catdir($tmp, 'runs', $run_id);
 
-  my $guests = _read_json(File::Spec->catfile($run_dir, 'guests.json'));
-  is [map { $_->{transport} } @{$guests->{guests}}], ['ssh',     'ssh'],     'virtual guests speak the ssh transport';
-  is [map { $_->{method} } @{$guests->{guests}}],    ['virtual', 'virtual'], 'the ledger records how guests were built';
-  is [map { $_->{accel} } @{$guests->{guests}}],     ['tcg',     'tcg'],    'the accelerator actually used is recorded';
-  is [map { $_->{memory_mb} } @{$guests->{guests}}], [2048,      2048],     'memory honors the hardware requirement';
-  is [map { $_->{cpus} } @{$guests->{guests}}],      [2,         2],        'cores honor the hardware requirement';
-  is [map { $_->{user} } @{$guests->{guests}}],      ['burner',  'burner'], 'guests are reached as the burner user';
-  is $guests->{hardware_requirements}, {memory => '>= 2 GiB', cpu => {cores => '>= 2'}},
-    'the declared requirement is recorded verbatim';
-  is $guests->{placement},
-    {
-    'publisher-001'  => 'worker-guest-001',
-    'publisher-002'  => 'worker-guest-002',
-    'subscriber-001' => 'worker-guest-001',
-    },
-    'actors are placed round-robin across virtual guests';
+    my $guests = _read_json(File::Spec->catfile($run_dir, 'guests.json'));
+    is [map { $_->{transport} } @{$guests->{guests}}], ['ssh', 'ssh'],      'virtual guests speak the ssh transport';
+    is [map { $_->{method} } @{$guests->{guests}}], ['virtual', 'virtual'], 'the ledger records how guests were built';
+    is [map { $_->{accel} } @{$guests->{guests}}],  ['tcg',     'tcg'],     'the accelerator actually used is recorded';
+    is [map { $_->{memory_mb} } @{$guests->{guests}}], [2048,     2048],     'memory honors the hardware requirement';
+    is [map { $_->{cpus} } @{$guests->{guests}}],      [2,        2],        'cores honor the hardware requirement';
+    is [map { $_->{user} } @{$guests->{guests}}],      ['burner', 'burner'], 'guests are reached as the burner user';
+    is $guests->{hardware_requirements}, {memory => '>= 2 GiB', cpu => {cores => '>= 2'}},
+        'the declared requirement is recorded verbatim';
+    is $guests->{placement},
+        {
+        'publisher-001'  => 'worker-guest-001',
+        'publisher-002'  => 'worker-guest-002',
+        'subscriber-001' => 'worker-guest-001',
+        },
+        'actors are placed round-robin across virtual guests';
 
-  my @launches = grep {/-daemonize/} split /\n/, _slurp($ENV{OVERNET_BURNER_TEST_QEMU_LOG});
-  is scalar @launches, 2, 'one VM boots per guest';
-  like $launches[0], qr/-m\x{0}2048M/mx,   'qemu gets the constructed memory';
-  like $launches[0], qr/-smp\x{0}2/mx,     'qemu gets the constructed cores';
-  like $launches[0], qr/-accel\x{0}tcg/mx, 'qemu uses the recorded accelerator';
-  like $launches[0], qr/-snapshot/mx,      'disks are ephemeral';
-  like $launches[0], qr/format=qcow2/mx,   'the image format follows the file extension';
-  like $launches[0], qr/-drive\x{0}file=[^\x{0}]*seed\.iso,format=raw,if=virtio,readonly=on/mx,
-    'the cloud-init seed rides a virtio disk so cloud kernels can see it';
-  like $launches[0], qr/-serial\x{0}file:[^\x{0}]*console\.log/mx, 'the guest console is captured as run evidence';
-  my @ports;
+    my @launches = grep {/-daemonize/} split /\n/, _slurp($ENV{OVERNET_BURNER_TEST_QEMU_LOG});
+    is scalar @launches, 2, 'one VM boots per guest';
+    like $launches[0], qr/-m\x{0}2048M/mx,   'qemu gets the constructed memory';
+    like $launches[0], qr/-smp\x{0}2/mx,     'qemu gets the constructed cores';
+    like $launches[0], qr/-accel\x{0}tcg/mx, 'qemu uses the recorded accelerator';
+    like $launches[0], qr/-snapshot/mx,      'disks are ephemeral';
+    like $launches[0], qr/format=qcow2/mx,   'the image format follows the file extension';
+    like $launches[0], qr/-drive\x{0}file=[^\x{0}]*seed\.iso,format=raw,if=virtio,readonly=on/mx,
+        'the cloud-init seed rides a virtio disk so cloud kernels can see it';
+    like $launches[0], qr/-serial\x{0}file:[^\x{0}]*console\.log/mx, 'the guest console is captured as run evidence';
+    my @ports;
 
-  for my $launch (@launches) {
-    my ($port) = $launch =~ /hostfwd=tcp:127\.0\.0\.1:([0-9]+)-:22/mx;
-    push @ports, $port;
-  }
-  is scalar(grep {defined} @ports), 2,         'each VM forwards ssh on a host port';
-  isnt $ports[0],                   $ports[1], 'the forwarded ports are distinct';
+    for my $launch (@launches) {
+        my ($port) = $launch =~ /hostfwd=tcp:127\.0\.0\.1:([0-9]+)-:22/mx;
+        push @ports, $port;
+    }
+    is scalar(grep {defined} @ports), 2,         'each VM forwards ssh on a host port';
+    isnt $ports[0],                   $ports[1], 'the forwarded ports are distinct';
 
-  my $user_data = _slurp(File::Spec->catfile($run_dir, 'virtual', 'worker-guest-001', 'user-data'));
-  like $user_data, qr/name:\ burner/mx,       'cloud-init creates the burner user';
-  like $user_data, qr/ssh_authorized_keys/mx, 'cloud-init injects the per-run key';
+    my $user_data = _slurp(File::Spec->catfile($run_dir, 'virtual', 'worker-guest-001', 'user-data'));
+    like $user_data, qr/name:\ burner/mx,       'cloud-init creates the burner user';
+    like $user_data, qr/ssh_authorized_keys/mx, 'cloud-init injects the per-run key';
 
-  my $aggregated = Overnet::Burner::Metrics->read_stream(File::Spec->catfile($run_dir, 'metrics.jsonl'));
-  is scalar @{$aggregated}, 3, 'every stream was pulled from its VM and aggregated';
+    my $aggregated = Overnet::Burner::Metrics->read_stream(File::Spec->catfile($run_dir, 'metrics.jsonl'));
+    is scalar @{$aggregated}, 3, 'every stream was pulled from its VM and aggregated';
 
-  for my $guest_name (qw(worker-guest-001 worker-guest-002)) {
-    my $pid = _slurp(File::Spec->catfile($run_dir, 'virtual', $guest_name, 'qemu.pid'));
-    chomp $pid;
-    is kill(0, $pid), 0, "the $guest_name VM process is gone after the run";
-  }
+    for my $guest_name (qw(worker-guest-001 worker-guest-002)) {
+        my $pid = _slurp(File::Spec->catfile($run_dir, 'virtual', $guest_name, 'qemu.pid'));
+        chomp $pid;
+        is kill(0, $pid), 0, "the $guest_name VM process is gone after the run";
+    }
 };
 
 subtest 'a VM that fails to launch fails the run cleanly' => sub {
-  local $ENV{OVERNET_BURNER_TEST_QEMU_FAIL} = 1;
+    local $ENV{OVERNET_BURNER_TEST_QEMU_FAIL} = 1;
 
-  my $run_id = 'virtual-run-fail-001';
-  my $output =
-    `$^X $bin run --scenario $scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
-  isnt $?, 0, 'the run fails when qemu cannot launch';
+    my $run_id = 'virtual-run-fail-001';
+    my $output =
+        `$^X $bin run --scenario $scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
+    isnt $?, 0, 'the run fails when qemu cannot launch';
 
-  my $manifest = _read_json(File::Spec->catfile($tmp, 'runs', $run_id, 'manifest.json'));
-  is $manifest->{status}, 'failed', 'manifest records the failure';
+    my $manifest = _read_json(File::Spec->catfile($tmp, 'runs', $run_id, 'manifest.json'));
+    is $manifest->{status}, 'failed', 'manifest records the failure';
 };
 
 subtest 'a VM that never becomes reachable fails the run and is destroyed' => sub {
-  local $ENV{OVERNET_BURNER_TEST_SSH_DOWN}        = 1;
-  local $ENV{OVERNET_BURNER_VIRTUAL_BOOT_TIMEOUT} = 1;
+    local $ENV{OVERNET_BURNER_TEST_SSH_DOWN}        = 1;
+    local $ENV{OVERNET_BURNER_VIRTUAL_BOOT_TIMEOUT} = 1;
 
-  my $run_id = 'virtual-run-unreachable-001';
-  my $output =
-    `$^X $bin run --scenario $scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
-  isnt $?, 0, 'the run fails when ssh never comes up';
-  like $output, qr/did\ not\ become\ reachable/mx, 'the failure names the boot timeout';
+    my $run_id = 'virtual-run-unreachable-001';
+    my $output =
+        `$^X $bin run --scenario $scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
+    isnt $?, 0, 'the run fails when ssh never comes up';
+    like $output, qr/did\ not\ become\ reachable/mx, 'the failure names the boot timeout';
 
-  my $run_dir = File::Spec->catdir($tmp, 'runs', $run_id);
-  for my $guest_name (qw(worker-guest-001 worker-guest-002)) {
-    my $pid = _slurp(File::Spec->catfile($run_dir, 'virtual', $guest_name, 'qemu.pid'));
-    chomp $pid;
-    is kill(0, $pid), 0, "failure cleanup destroys the $guest_name VM";
-  }
+    my $run_dir = File::Spec->catdir($tmp, 'runs', $run_id);
+    for my $guest_name (qw(worker-guest-001 worker-guest-002)) {
+        my $pid = _slurp(File::Spec->catfile($run_dir, 'virtual', $guest_name, 'qemu.pid'));
+        chomp $pid;
+        is kill(0, $pid), 0, "failure cleanup destroys the $guest_name VM";
+    }
 };
 
 subtest 'a real cloud image boots and runs the whole virtual path' => sub {
-  my $image = $ENV{OVERNET_BURNER_TEST_VIRTUAL_IMAGE};
-  skip_all 'set OVERNET_BURNER_TEST_VIRTUAL_IMAGE to a cloud image to run against real qemu' if !$image;
+    my $image = $ENV{OVERNET_BURNER_TEST_VIRTUAL_IMAGE};
+    skip_all 'set OVERNET_BURNER_TEST_VIRTUAL_IMAGE to a cloud image to run against real qemu' if !$image;
 
-  delete local @ENV{
-    qw(
-      OVERNET_BURNER_SSH OVERNET_BURNER_SCP OVERNET_BURNER_WORKER
-      OVERNET_BURNER_QEMU OVERNET_BURNER_GENISOIMAGE OVERNET_BURNER_SSH_KEYGEN
-      OVERNET_BURNER_QEMU_ACCEL OVERNET_BURNER_TEST_QEMU_LOG
-    )
-  };
+    delete local @ENV{
+        qw(
+            OVERNET_BURNER_SSH OVERNET_BURNER_SCP OVERNET_BURNER_WORKER
+            OVERNET_BURNER_QEMU OVERNET_BURNER_GENISOIMAGE OVERNET_BURNER_SSH_KEYGEN
+            OVERNET_BURNER_QEMU_ACCEL OVERNET_BURNER_TEST_QEMU_LOG
+        )
+    };
 
-  my $python = MIME::Base64::encode_base64(<<'PYTHON', q{});
+    my $python = MIME::Base64::encode_base64(<<'PYTHON', q{});
 import json, os
 with open(os.environ['OVERNET_BURNER_WORKER_INPUT']) as fh:
     inp = json.load(fh)
@@ -182,8 +182,8 @@ with open(os.path.join(inp['run_dir'], inp['metric_stream']), 'a') as fh:
     fh.write(json.dumps(metric, sort_keys=True) + '\n')
 PYTHON
 
-  my $real_scenario = "$tmp/virtual-real.yml";
-  _spew($real_scenario, <<"YAML");
+    my $real_scenario = "$tmp/virtual-real.yml";
+    _spew($real_scenario, <<"YAML");
 run:
   name: virtual-real
   duration: 2
@@ -210,46 +210,46 @@ provision:
     worker: "python3 -c \\"import base64;exec(base64.b64decode('$python'))\\""
 YAML
 
-  my $run_id = 'virtual-real-001';
-  my $output =
-    `$^X $bin run --scenario $real_scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
-  my $status  = $?;
-  my $run_dir = File::Spec->catdir($tmp, 'runs', $run_id);
-  is $status, 0, 'the run completes on a real VM' or diag($output);
-  my $console = File::Spec->catfile($run_dir, 'virtual', 'worker-guest-001', 'console.log');
-  if ($status != 0 && -e $console) {
-    my $tail = _slurp($console);
-    if (length($tail) > 4000) {
-      $tail = substr $tail, -4000;
+    my $run_id = 'virtual-real-001';
+    my $output =
+        `$^X $bin run --scenario $real_scenario --runs-dir $tmp/runs --run-id $run_id --runner rex-local-workers 2>&1`;
+    my $status  = $?;
+    my $run_dir = File::Spec->catdir($tmp, 'runs', $run_id);
+    is $status, 0, 'the run completes on a real VM' or diag($output);
+    my $console = File::Spec->catfile($run_dir, 'virtual', 'worker-guest-001', 'console.log');
+    if ($status != 0 && -e $console) {
+        my $tail = _slurp($console);
+        if (length($tail) > 4000) {
+            $tail = substr $tail, -4000;
+        }
+        diag("guest console tail: $tail");
     }
-    diag("guest console tail: $tail");
-  }
 
-  my $guests = _read_json(File::Spec->catfile($run_dir, 'guests.json'));
-  is $guests->{guests}[0]{method}, 'virtual', 'the ledger records the virtual method';
-  ok $guests->{guests}[0]{accel}, 'the accelerator used is recorded';
+    my $guests = _read_json(File::Spec->catfile($run_dir, 'guests.json'));
+    is $guests->{guests}[0]{method}, 'virtual', 'the ledger records the virtual method';
+    ok $guests->{guests}[0]{accel}, 'the accelerator used is recorded';
 
-  my $aggregated = Overnet::Burner::Metrics->read_stream(File::Spec->catfile($run_dir, 'metrics.jsonl'));
-  is scalar @{$aggregated}, 2, 'every stream came back from the real VM';
+    my $aggregated = Overnet::Burner::Metrics->read_stream(File::Spec->catfile($run_dir, 'metrics.jsonl'));
+    is scalar @{$aggregated}, 2, 'every stream came back from the real VM';
 
-  # real qemu unlinks its pid file when it exits, so a missing pid file is
-  # itself proof the VM is down
-  my $pid_path = File::Spec->catfile($run_dir, 'virtual', 'worker-guest-001', 'qemu.pid');
-  if (-e $pid_path) {
-    my $pid = _slurp($pid_path);
-    chomp $pid;
-    is kill(0, $pid), 0, 'the real VM does not outlive the run';
-  } else {
-    pass 'the real VM does not outlive the run (qemu removed its pid file on exit)';
-  }
+    # real qemu unlinks its pid file when it exits, so a missing pid file is
+    # itself proof the VM is down
+    my $pid_path = File::Spec->catfile($run_dir, 'virtual', 'worker-guest-001', 'qemu.pid');
+    if (-e $pid_path) {
+        my $pid = _slurp($pid_path);
+        chomp $pid;
+        is kill(0, $pid), 0, 'the real VM does not outlive the run';
+    } else {
+        pass 'the real VM does not outlive the run (qemu removed its pid file on exit)';
+    }
 };
 
 done_testing;
 
 sub _write_fake_qemu {
-  my ($dir) = @_;
-  my $path = File::Spec->catfile($dir, 'fake-qemu');
-  _spew($path, <<'PERL');
+    my ($dir) = @_;
+    my $path = File::Spec->catfile($dir, 'fake-qemu');
+    _spew($path, <<'PERL');
 #!/usr/bin/env perl
 use strict;
 use warnings;
@@ -280,14 +280,14 @@ print {$fh} "$child\n";
 close $fh or die "close pidfile: $!";
 exit 0;
 PERL
-  chmod 0755, $path or die "chmod: $!";
-  return $path;
+    chmod 0755, $path or die "chmod: $!";
+    return $path;
 }
 
 sub _write_fake_genisoimage {
-  my ($dir) = @_;
-  my $path = File::Spec->catfile($dir, 'fake-genisoimage');
-  _spew($path, <<'PERL');
+    my ($dir) = @_;
+    my $path = File::Spec->catfile($dir, 'fake-genisoimage');
+    _spew($path, <<'PERL');
 #!/usr/bin/env perl
 use strict;
 use warnings;
@@ -301,14 +301,14 @@ print {$fh} "fake iso\n";
 close $fh or die "close: $!";
 exit 0;
 PERL
-  chmod 0755, $path or die "chmod: $!";
-  return $path;
+    chmod 0755, $path or die "chmod: $!";
+    return $path;
 }
 
 sub _write_fake_ssh_keygen {
-  my ($dir) = @_;
-  my $path = File::Spec->catfile($dir, 'fake-ssh-keygen');
-  _spew($path, <<'PERL');
+    my ($dir) = @_;
+    my $path = File::Spec->catfile($dir, 'fake-ssh-keygen');
+    _spew($path, <<'PERL');
 #!/usr/bin/env perl
 use strict;
 use warnings;
@@ -325,15 +325,15 @@ print {$pub} "ssh-ed25519 AAAAFAKEKEY burner\n";
 close $pub or die "close pub: $!";
 exit 0;
 PERL
-  chmod 0755, $path or die "chmod: $!";
-  return $path;
+    chmod 0755, $path or die "chmod: $!";
+    return $path;
 }
 
 sub _write_fake_ssh_tools {
-  my ($dir) = @_;
+    my ($dir) = @_;
 
-  my $ssh = File::Spec->catfile($dir, 'fake-ssh');
-  _spew($ssh, <<'PERL');
+    my $ssh = File::Spec->catfile($dir, 'fake-ssh');
+    _spew($ssh, <<'PERL');
 #!/usr/bin/env perl
 use strict;
 use warnings;
@@ -360,10 +360,10 @@ my $target  = shift @rest;
 my $command = join ' ', @rest;
 exec '/bin/sh', '-c', remap($command) or die "exec: $!";
 PERL
-  chmod 0755, $ssh or die "chmod: $!";
+    chmod 0755, $ssh or die "chmod: $!";
 
-  my $scp = File::Spec->catfile($dir, 'fake-scp');
-  _spew($scp, <<'PERL');
+    my $scp = File::Spec->catfile($dir, 'fake-scp');
+    _spew($scp, <<'PERL');
 #!/usr/bin/env perl
 use strict;
 use warnings;
@@ -394,15 +394,15 @@ open my $out, '>', $dst or die "open $dst: $!";
 print {$out} remap($content) or die "print $dst: $!";
 close $out or die "close $dst: $!";
 PERL
-  chmod 0755, $scp or die "chmod: $!";
+    chmod 0755, $scp or die "chmod: $!";
 
-  return ($ssh, $scp);
+    return ($ssh, $scp);
 }
 
 sub _write_fake_rex {
-  my ($dir) = @_;
-  my $path = File::Spec->catfile($dir, 'fake-rex');
-  _spew($path, <<'PERL');
+    my ($dir) = @_;
+    my $path = File::Spec->catfile($dir, 'fake-rex');
+    _spew($path, <<'PERL');
 #!/usr/bin/env perl
 use strict;
 use warnings;
@@ -412,14 +412,14 @@ print {$fh} join("\0", @ARGV), "\n";
 close $fh or die "close $log: $!";
 exit 0;
 PERL
-  chmod 0755, $path or die "chmod: $!";
-  return $path;
+    chmod 0755, $path or die "chmod: $!";
+    return $path;
 }
 
 sub _write_fake_worker {
-  my ($dir) = @_;
-  my $path = File::Spec->catfile($dir, 'fake-worker');
-  _spew($path, <<'PERL');
+    my ($dir) = @_;
+    my $path = File::Spec->catfile($dir, 'fake-worker');
+    _spew($path, <<'PERL');
 #!/usr/bin/env perl
 use strict;
 use warnings;
@@ -449,35 +449,35 @@ print {$stream} JSON::PP->new->canonical(1)->encode(\%metric), "\n" or die "prin
 close $stream or die "close stream: $!";
 exit 0;
 PERL
-  chmod 0755, $path or die "chmod: $!";
-  return $path;
+    chmod 0755, $path or die "chmod: $!";
+    return $path;
 }
 
 sub _read_json {
-  my ($path) = @_;
-  return JSON::decode_json(_slurp($path));
+    my ($path) = @_;
+    return JSON::decode_json(_slurp($path));
 }
 
 sub _rewrite {
-  my ($path, $from, $to) = @_;
-  my $content = _slurp($path);
-  $content =~ s/\Q$from\E/$to/gmxs;
-  _spew($path, $content);
-  return;
+    my ($path, $from, $to) = @_;
+    my $content = _slurp($path);
+    $content =~ s/\Q$from\E/$to/gmxs;
+    _spew($path, $content);
+    return;
 }
 
 sub _slurp {
-  my ($path) = @_;
-  open my $fh, '<', $path or die "open $path: $!";
-  my $content = do { local $/; <$fh> };
-  close $fh or die "close $path: $!";
-  return $content;
+    my ($path) = @_;
+    open my $fh, '<', $path or die "open $path: $!";
+    my $content = do { local $/; <$fh> };
+    close $fh or die "close $path: $!";
+    return $content;
 }
 
 sub _spew {
-  my ($path, $content) = @_;
-  open my $fh, '>', $path or die "open $path: $!";
-  print {$fh} $content or die "print $path: $!";
-  close $fh            or die "close $path: $!";
-  return;
+    my ($path, $content) = @_;
+    open my $fh, '>', $path or die "open $path: $!";
+    print {$fh} $content or die "print $path: $!";
+    close $fh            or die "close $path: $!";
+    return;
 }

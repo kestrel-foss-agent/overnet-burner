@@ -10,40 +10,40 @@ our $VERSION = '0.001';
 has actions => (is => 'ro', required => 1);
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  my $actions = $args{actions};
-  if (ref($actions) ne 'ARRAY') {
-    croak "actions must be an array reference\n";
-  }
-  for my $action (@{$actions}) {
-    if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
-      croak "each scripted action must be an object with a type\n";
+    my $actions = $args{actions};
+    if (ref($actions) ne 'ARRAY') {
+        croak "actions must be an array reference\n";
     }
-  }
+    for my $action (@{$actions}) {
+        if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
+            croak "each scripted action must be an object with a type\n";
+        }
+    }
 
-  return {actions => $actions};
+    return {actions => $actions};
 }
 
 sub next_actions {
-  my ($self, $session) = @_;
-  if ($self->{_emitted}) {
-    return [];
-  }
-  $self->{_emitted} = 1;
-  return [map { _copy($_) } @{$self->actions}];
+    my ($self, $session) = @_;
+    if ($self->{_emitted}) {
+        return [];
+    }
+    $self->{_emitted} = 1;
+    return [map { _copy($_) } @{$self->actions}];
 }
 
 sub _copy {
-  my ($value) = @_;
-  if (ref($value) eq 'HASH') {
-    return {map { $_ => _copy($value->{$_}) } keys %{$value}};
-  }
-  if (ref($value) eq 'ARRAY') {
-    return [map { _copy($_) } @{$value}];
-  }
-  return $value;
+    my ($value) = @_;
+    if (ref($value) eq 'HASH') {
+        return {map { $_ => _copy($value->{$_}) } keys %{$value}};
+    }
+    if (ref($value) eq 'ARRAY') {
+        return [map { _copy($_) } @{$value}];
+    }
+    return $value;
 }
 
 1;

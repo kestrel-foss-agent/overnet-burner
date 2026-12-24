@@ -20,54 +20,54 @@ no Moo;
 my $DESTROY_GRACE_SECONDS = 5;
 
 sub provision_method {
-  return 'virtual';
+    return 'virtual';
 }
 
 sub _transport_options {
 
-  # The VM's host key is generated fresh on every -snapshot boot, so there
-  # is no prior knowledge to verify it against; the connect timeout bounds
-  # reachability probes against a guest that accepts TCP but cannot finish
-  # the handshake yet.
-  return qw(-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o ConnectTimeout=5);
+    # The VM's host key is generated fresh on every -snapshot boot, so there
+    # is no prior knowledge to verify it against; the connect timeout bounds
+    # reachability probes against a guest that accepts TCP but cannot finish
+    # the handshake yet.
+    return qw(-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o ConnectTimeout=5);
 }
 
 sub destroy {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  if ($self->{destroyed}) {
+    if ($self->{destroyed}) {
+        return 1;
+    }
+    $self->{destroyed} = 1;
+
+    my $pid = $self->_vm_pid;
+    if (!$pid) {
+        return 1;
+    }
+    kill 'TERM', $pid;
+    my $deadline = time + $DESTROY_GRACE_SECONDS;
+    while (kill(0, $pid) && time < $deadline) {
+        sleep 0.1;
+    }
+    if (kill 0, $pid) {
+        kill 'KILL', $pid;
+    }
+
     return 1;
-  }
-  $self->{destroyed} = 1;
-
-  my $pid = $self->_vm_pid;
-  if (!$pid) {
-    return 1;
-  }
-  kill 'TERM', $pid;
-  my $deadline = time + $DESTROY_GRACE_SECONDS;
-  while (kill(0, $pid) && time < $deadline) {
-    sleep 0.1;
-  }
-  if (kill 0, $pid) {
-    kill 'KILL', $pid;
-  }
-
-  return 1;
 }
 
 sub _vm_pid {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  open my $fh, '<', $self->pid_file or return;
-  my $line = <$fh>;
-  close $fh or return;
-  if (!defined $line) {
-    return;
-  }
-  my ($pid) = $line =~ /([0-9]+)/mxs;
+    open my $fh, '<', $self->pid_file or return;
+    my $line = <$fh>;
+    close $fh or return;
+    if (!defined $line) {
+        return;
+    }
+    my ($pid) = $line =~ /([0-9]+)/mxs;
 
-  return $pid;
+    return $pid;
 }
 
 1;

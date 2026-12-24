@@ -11,7 +11,7 @@ my $makefile_pl = File::Spec->catfile($repo_root, 'Makefile.PL');
 my $license     = File::Spec->catfile($repo_root, 'LICENSE');
 
 ok -f $makefile_pl, 'Makefile.PL exists'
-  or bail_out('Makefile.PL is required');
+    or bail_out('Makefile.PL is required');
 ok -f $license, 'LICENSE exists';
 
 my $args = _capture_makefile_args($makefile_pl);
@@ -22,81 +22,81 @@ is $args->{ABSTRACT},         'Rex-based scalable Overnet system-test harness', 
 is $args->{LICENSE},          'gpl_3',                                            'license';
 is $args->{MIN_PERL_VERSION}, '5.040',                                            'minimum Perl version';
 is $args->{EXE_FILES},
-  [
-  'bin/overnet-burner',                  'bin/overnet-burner-worker',
-  'bin/overnet-burner-adversary-server', 'bin/overnet-burner-adversary-replay',
-  ],
-  'installable CLIs are explicit';
+    [
+    'bin/overnet-burner',                  'bin/overnet-burner-worker',
+    'bin/overnet-burner-adversary-server', 'bin/overnet-burner-adversary-replay',
+    ],
+    'installable CLIs are explicit';
 is(
-  $args->{CONFIGURE_REQUIRES},
-  {
-    'ExtUtils::MakeMaker' => 0,
-  },
-  'configure prerequisites are explicit',
-);
-is(
-  $args->{PREREQ_PM},
-  {
-    'JSON'                   => 0,
-    'Moo'                    => 0,
-    'Net::Nostr'             => 0,
-    'Overnet::Core::Process' => 0,
-    'Rex'                    => 0,
-    'strictures'             => 2,
-    'YAML::PP'               => 0,
-  },
-  'runtime prerequisites are explicit',
-);
-is(
-  $args->{TEST_REQUIRES},
-  {
-    'JSON::Schema::Modern' => 0,
-  },
-  'test prerequisites are explicit',
-);
-is(
-  $args->{META_MERGE},
-  {
-    resources => {
-      repository => 'https://github.com/overnet-project/overnet-burner',
-      bugtracker => 'https://github.com/overnet-project/overnet-burner/issues',
+    $args->{CONFIGURE_REQUIRES},
+    {
+        'ExtUtils::MakeMaker' => 0,
     },
-  },
-  'metadata resources point at the public repo',
+    'configure prerequisites are explicit',
+);
+is(
+    $args->{PREREQ_PM},
+    {
+        'JSON'                   => 0,
+        'Moo'                    => 0,
+        'Net::Nostr'             => 0,
+        'Overnet::Core::Process' => 0,
+        'Rex'                    => 0,
+        'strictures'             => 2,
+        'YAML::PP'               => 0,
+    },
+    'runtime prerequisites are explicit',
+);
+is(
+    $args->{TEST_REQUIRES},
+    {
+        'JSON::Schema::Modern' => 0,
+    },
+    'test prerequisites are explicit',
+);
+is(
+    $args->{META_MERGE},
+    {
+        resources => {
+            repository => 'https://github.com/overnet-project/overnet-burner',
+            bugtracker => 'https://github.com/overnet-project/overnet-burner/issues',
+        },
+    },
+    'metadata resources point at the public repo',
 );
 
 done_testing;
 
 sub _capture_makefile_args {
-  my ($path) = @_;
-  my $args;
-  my $cwd = getcwd();
-  my ($volume, $dirs) = File::Spec->splitpath($path);
-  my $root = File::Spec->catpath($volume, $dirs, q{});
-  $root =~ s{/$}{}mxs;
+    my ($path) = @_;
+    my $args;
+    my $cwd = getcwd();
+    my ($volume, $dirs) = File::Spec->splitpath($path);
+    my $root = File::Spec->catpath($volume, $dirs, q{});
+    $root =~ s{/$}{}mxs;
 
-  {
-    require ExtUtils::MakeMaker;
+    {
+        require ExtUtils::MakeMaker;
 
-    no warnings qw(redefine once);
-    local *ExtUtils::MakeMaker::WriteMakefile = sub {
-      $args = {@_};
-      return 1;
-    };
-    local *main::WriteMakefile = \&ExtUtils::MakeMaker::WriteMakefile;
+        no warnings qw(redefine once);
+        local *ExtUtils::MakeMaker::WriteMakefile = sub {
+            $args = {@_};
+            return 1;
+        };
+        local *main::WriteMakefile = \&ExtUtils::MakeMaker::WriteMakefile;
 
-    chdir $root
-      or die "unable to chdir to $root: $!";
-    my $rv    = do $path;
-    my $error = $@;
-    chdir $cwd
-      or die "unable to restore cwd to $cwd: $!";
+        chdir $root
+            or die "unable to chdir to $root: $!";
+        my $rv    = do $path;
+        my $error = $@;
+        chdir $cwd
+            or die "unable to restore cwd to $cwd: $!";
 
-    die $error
-      if $error;
-    die "unable to load $path: $!"
-      if !defined $rv;
-  }
+        die $error
+            if $error;
+        die "unable to load $path: $!"
+            if !defined $rv;
+    }
 
-  return $args;
+    return $args;
 }

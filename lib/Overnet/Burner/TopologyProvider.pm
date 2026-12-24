@@ -12,127 +12,127 @@ our $VERSION = '0.001';
 my %SUPPORTED_PROVIDER = map { $_ => 1 } qw(generic-relay external-command);
 
 sub from_relay_config {
-  my ($class, $relays, %args) = @_;
+    my ($class, $relays, %args) = @_;
 
-  my $path = $args{path} || 'topology.relays';
-  _require_mapping_ref($relays, $path);
+    my $path = $args{path} || 'topology.relays';
+    _require_mapping_ref($relays, $path);
 
-  my $name = _require_member_string($relays, 'provider', "$path.provider");
-  if (!$SUPPORTED_PROVIDER{$name}) {
-    croak "unknown topology provider: $name\n";
-  }
-
-  my $provider = {name => $name,};
-
-  if ($name eq 'external-command') {
-    my $command = _require_member_mapping($relays, 'command', "$path.command");
-    $provider->{command} = {
-      health => _require_member_string($command, 'health', "$path.command.health"),
-      start  => _require_member_string($command, 'start',  "$path.command.start"),
-      stop   => _require_member_string($command, 'stop',   "$path.command.stop"),
-    };
-
-    if (exists $relays->{deploy}) {
-      $provider->{deploy} = _relay_deploy($relays->{deploy}, "$path.deploy");
+    my $name = _require_member_string($relays, 'provider', "$path.provider");
+    if (!$SUPPORTED_PROVIDER{$name}) {
+        croak "unknown topology provider: $name\n";
     }
-  }
 
-  return _clone($provider);
+    my $provider = {name => $name,};
+
+    if ($name eq 'external-command') {
+        my $command = _require_member_mapping($relays, 'command', "$path.command");
+        $provider->{command} = {
+            health => _require_member_string($command, 'health', "$path.command.health"),
+            start  => _require_member_string($command, 'start',  "$path.command.start"),
+            stop   => _require_member_string($command, 'stop',   "$path.command.stop"),
+        };
+
+        if (exists $relays->{deploy}) {
+            $provider->{deploy} = _relay_deploy($relays->{deploy}, "$path.deploy");
+        }
+    }
+
+    return _clone($provider);
 }
 
 # The optional deploy step: files the runner should place on the relay host
 # before starting it. Each file names a controller-side source and a host-side
 # destination. It is opt-in - absent unless the scenario declares it.
 sub _relay_deploy {
-  my ($deploy, $path) = @_;
+    my ($deploy, $path) = @_;
 
-  _require_mapping_ref($deploy, $path);
+    _require_mapping_ref($deploy, $path);
 
-  my %result;
-  if (exists $deploy->{files}) {
-    my $files = $deploy->{files};
-    if (ref $files ne 'ARRAY') {
-      croak "invalid field: $path.files must be an array\n";
+    my %result;
+    if (exists $deploy->{files}) {
+        my $files = $deploy->{files};
+        if (ref $files ne 'ARRAY') {
+            croak "invalid field: $path.files must be an array\n";
+        }
+
+        my @parsed;
+        my $index = 0;
+        for my $entry (@{$files}) {
+            my $entry_path = "$path.files[$index]";
+            _require_mapping_ref($entry, $entry_path);
+            push @parsed,
+                {
+                source => _require_member_string($entry, 'source', "$entry_path.source"),
+                dest   => _require_member_string($entry, 'dest',   "$entry_path.dest"),
+                };
+            $index++;
+        }
+        $result{files} = \@parsed;
     }
 
-    my @parsed;
-    my $index = 0;
-    for my $entry (@{$files}) {
-      my $entry_path = "$path.files[$index]";
-      _require_mapping_ref($entry, $entry_path);
-      push @parsed,
-        {
-        source => _require_member_string($entry, 'source', "$entry_path.source"),
-        dest   => _require_member_string($entry, 'dest',   "$entry_path.dest"),
-        };
-      $index++;
-    }
-    $result{files} = \@parsed;
-  }
-
-  return \%result;
+    return \%result;
 }
 
 sub lifecycle_steps {
-  my ($class, $action) = @_;
-  return qw(stop start health) if $action eq 'restart';
-  return qw(start health)      if $action eq 'start';
-  return qw(stop);
+    my ($class, $action) = @_;
+    return qw(stop start health) if $action eq 'restart';
+    return qw(start health)      if $action eq 'start';
+    return qw(stop);
 }
 
 sub relay_actor_descriptor {
-  my ($class, $provider) = @_;
+    my ($class, $provider) = @_;
 
-  my $descriptor = {};
-  if (exists $provider->{command}) {
-    $descriptor->{command} = _clone($provider->{command});
-  }
-  if (exists $provider->{deploy}) {
-    $descriptor->{deploy} = _clone($provider->{deploy});
-  }
+    my $descriptor = {};
+    if (exists $provider->{command}) {
+        $descriptor->{command} = _clone($provider->{command});
+    }
+    if (exists $provider->{deploy}) {
+        $descriptor->{deploy} = _clone($provider->{deploy});
+    }
 
-  return $descriptor;
+    return $descriptor;
 }
 
 sub _require_member_mapping {
-  my ($mapping, $key, $path) = @_;
-  my $value = _required_member($mapping, $key, $path);
-  _require_mapping_ref($value, $path);
-  return $value;
+    my ($mapping, $key, $path) = @_;
+    my $value = _required_member($mapping, $key, $path);
+    _require_mapping_ref($value, $path);
+    return $value;
 }
 
 sub _require_member_string {
-  my ($mapping, $key, $path) = @_;
-  my $value = _required_member($mapping, $key, $path);
-  if (ref $value || !defined $value || $value eq q{}) {
-    croak "invalid field: $path must be a non-empty string\n";
-  }
-  return $value;
+    my ($mapping, $key, $path) = @_;
+    my $value = _required_member($mapping, $key, $path);
+    if (ref $value || !defined $value || $value eq q{}) {
+        croak "invalid field: $path must be a non-empty string\n";
+    }
+    return $value;
 }
 
 sub _required_member {
-  my ($mapping, $key, $path) = @_;
+    my ($mapping, $key, $path) = @_;
 
-  if (!(ref $mapping eq 'HASH' && exists $mapping->{$key})) {
-    croak "missing required field: $path\n";
-  }
+    if (!(ref $mapping eq 'HASH' && exists $mapping->{$key})) {
+        croak "missing required field: $path\n";
+    }
 
-  return $mapping->{$key};
+    return $mapping->{$key};
 }
 
 sub _require_mapping_ref {
-  my ($value, $path) = @_;
+    my ($value, $path) = @_;
 
-  if (ref $value ne 'HASH') {
-    croak "invalid field: $path must be a mapping\n";
-  }
-  return $value;
+    if (ref $value ne 'HASH') {
+        croak "invalid field: $path must be a mapping\n";
+    }
+    return $value;
 }
 
 sub _clone {
-  my ($value) = @_;
+    my ($value) = @_;
 
-  return clone_json($value);
+    return clone_json($value);
 }
 
 1;

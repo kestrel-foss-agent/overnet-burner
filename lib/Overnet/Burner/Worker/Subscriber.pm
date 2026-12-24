@@ -18,124 +18,124 @@ our $VERSION = '0.001';
 no Moo;
 
 sub expected_role {
-  return 'subscriber';
+    return 'subscriber';
 }
 
 sub run {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $input   = $self->input;
-  my $filters = $input->{workload}{subscription_filters};
-  if (!(ref($filters) eq 'ARRAY' && @{$filters})) {
-    croak "subscriber requires workload.subscription_filters\n";
-  }
-
-  $self->open_metric_stream;
-
-  $self->{workload_started} = time;
-  my $relay_url       = $input->{endpoints}{relays}[0];
-  my $subscription_id = "burner-$input->{worker_id}";
-  my @filter_objects  = map { Net::Nostr::Filter->new(%{$_}) } @{$filters};
-  my $replay_done     = 0;
-  my $ready_written   = 0;
-  my $reconnecting    = 0;
-  my $done            = AnyEvent->condvar;
-
-  my $client = Net::Nostr::Client->new;
-  $client->on(
-    eose => sub {
-      $replay_done = 1;
-      if (!$ready_written) {
-        $ready_written = 1;
-        $self->write_ready_file;
-      }
+    my $input   = $self->input;
+    my $filters = $input->{workload}{subscription_filters};
+    if (!(ref($filters) eq 'ARRAY' && @{$filters})) {
+        croak "subscriber requires workload.subscription_filters\n";
     }
-  );
-  $client->on(
-    event => sub {
-      my (undef, $event) = @_;
-      if (!$replay_done) {
-        return;
-      }
-      $self->_measure_fanout(
-        event           => $event,
-        subscription_id => $subscription_id,
-        received_at     => time,
-      );
-    }
-  );
-  $client->connect($relay_url);
-  $client->subscribe($subscription_id, @filter_objects);
 
-  my $reconnect_watchdog = AnyEvent->timer(
-    after    => 0.25,
-    interval => 0.25,
-    cb       => sub {
-      if ($client->is_connected || $reconnecting) {
-        return;
-      }
-      $reconnecting = 1;
-      $replay_done  = 0;
-      $client->connect(
-        $relay_url,
-        sub {
-          my ($error) = @_;
-          $reconnecting = 0;
-          if (!$error) {
-            my $resubscribed = eval {
-              $client->subscribe($subscription_id, @filter_objects);
-              1;
-            };
-          }
-          return;
+    $self->open_metric_stream;
+
+    $self->{workload_started} = time;
+    my $relay_url       = $input->{endpoints}{relays}[0];
+    my $subscription_id = "burner-$input->{worker_id}";
+    my @filter_objects  = map { Net::Nostr::Filter->new(%{$_}) } @{$filters};
+    my $replay_done     = 0;
+    my $ready_written   = 0;
+    my $reconnecting    = 0;
+    my $done            = AnyEvent->condvar;
+
+    my $client = Net::Nostr::Client->new;
+    $client->on(
+        eose => sub {
+            $replay_done = 1;
+            if (!$ready_written) {
+                $ready_written = 1;
+                $self->write_ready_file;
+            }
         }
-      );
-    },
-  );
+    );
+    $client->on(
+        event => sub {
+            my (undef, $event) = @_;
+            if (!$replay_done) {
+                return;
+            }
+            $self->_measure_fanout(
+                event           => $event,
+                subscription_id => $subscription_id,
+                received_at     => time,
+            );
+        }
+    );
+    $client->connect($relay_url);
+    $client->subscribe($subscription_id, @filter_objects);
 
-  local $SIG{TERM} = sub { $done->send };
-  my $deadline = AnyEvent->timer(
-    after => $input->{duration_seconds},
-    cb    => sub { $done->send },
-  );
-  $done->recv;
+    my $reconnect_watchdog = AnyEvent->timer(
+        after    => 0.25,
+        interval => 0.25,
+        cb       => sub {
+            if ($client->is_connected || $reconnecting) {
+                return;
+            }
+            $reconnecting = 1;
+            $replay_done  = 0;
+            $client->connect(
+                $relay_url,
+                sub {
+                    my ($error) = @_;
+                    $reconnecting = 0;
+                    if (!$error) {
+                        my $resubscribed = eval {
+                            $client->subscribe($subscription_id, @filter_objects);
+                            1;
+                        };
+                    }
+                    return;
+                }
+            );
+        },
+    );
 
-  $client->disconnect;
-  $self->close_metric_stream;
+    local $SIG{TERM} = sub { $done->send };
+    my $deadline = AnyEvent->timer(
+        after => $input->{duration_seconds},
+        cb    => sub { $done->send },
+    );
+    $done->recv;
 
-  return;
+    $client->disconnect;
+    $self->close_metric_stream;
+
+    return;
 }
 
 sub _measure_fanout {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $event   = $args{event};
-  my $content = eval { JSON::decode_json($event->content) };
-  my $sent_at_ms =
-    ref($content) eq 'HASH' && ref($content->{body}) eq 'HASH' ? $content->{body}{sent_at} : undef;
-  if (!(defined $sent_at_ms && !ref($sent_at_ms) && $sent_at_ms =~ /\A[0-9]+(?:[.][0-9]+)?\z/mxs)) {
+    my $event   = $args{event};
+    my $content = eval { JSON::decode_json($event->content) };
+    my $sent_at_ms =
+        ref($content) eq 'HASH' && ref($content->{body}) eq 'HASH' ? $content->{body}{sent_at} : undef;
+    if (!(defined $sent_at_ms && !ref($sent_at_ms) && $sent_at_ms =~ /\A[0-9]+(?:[.][0-9]+)?\z/mxs)) {
+        return;
+    }
+
+    my $received_ms = $args{received_at} * 1000;
+    my $duration_ms = $received_ms - $sent_at_ms;
+    if ($duration_ms < 0) {
+        $duration_ms = 0;
+    }
+
+    $self->emit_metric(
+        operation       => 'subscription_fanout',
+        phase           => $self->phase_name_at($args{received_at} - $self->{workload_started}),
+        started_at      => $self->iso_timestamp($sent_at_ms / 1000),
+        finished_at     => $self->iso_timestamp($args{received_at}),
+        duration_ms     => $duration_ms,
+        status          => 'success',
+        event_id        => $event->id,
+        subscription_id => $args{subscription_id},
+        relay_url       => $self->input->{endpoints}{relays}[0],
+    );
+
     return;
-  }
-
-  my $received_ms = $args{received_at} * 1000;
-  my $duration_ms = $received_ms - $sent_at_ms;
-  if ($duration_ms < 0) {
-    $duration_ms = 0;
-  }
-
-  $self->emit_metric(
-    operation       => 'subscription_fanout',
-    phase           => $self->phase_name_at($args{received_at} - $self->{workload_started}),
-    started_at      => $self->iso_timestamp($sent_at_ms / 1000),
-    finished_at     => $self->iso_timestamp($args{received_at}),
-    duration_ms     => $duration_ms,
-    status          => 'success',
-    event_id        => $event->id,
-    subscription_id => $args{subscription_id},
-    relay_url       => $self->input->{endpoints}{relays}[0],
-  );
-
-  return;
 }
 
 1;

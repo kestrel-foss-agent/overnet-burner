@@ -16,32 +16,32 @@ has alias     => (is => 'ro');
 no Moo;
 
 sub transport {
-  return 'container';
+    return 'container';
 }
 
 sub destroy {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  if ($self->{destroyed}) {
-    return 1;
-  }
-  $self->{destroyed} = 1;
+    if ($self->{destroyed}) {
+        return 1;
+    }
+    $self->{destroyed} = 1;
 
-  return $self->engine->remove($self->container);
+    return $self->engine->remove($self->container);
 }
 
 sub _capture {
-  my ($self, $command) = @_;
+    my ($self, $command) = @_;
 
-  return $self->engine->exec_capture($self->container, $command);
+    return $self->engine->exec_capture($self->container, $command);
 }
 
 sub _push_file {
-  my ($self, $local_path, $remote_path) = @_;
+    my ($self, $local_path, $remote_path) = @_;
 
-  $self->engine->copy_to($self->container, $local_path, $remote_path);
+    $self->engine->copy_to($self->container, $local_path, $remote_path);
 
-  return 1;
+    return 1;
 }
 
 1;

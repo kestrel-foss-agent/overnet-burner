@@ -15,8 +15,8 @@ has owner   => (is      => 'ro', default => sub {'owner'});
 has scope   => (is      => 'ro', default => sub {'vault:reports'});
 
 sub baseline_ref {
-  my ($self) = @_;
-  return 'live:Overnet::Burner::Adversary::Arena::DocumentVault';
+    my ($self) = @_;
+    return 'live:Overnet::Burner::Adversary::Arena::DocumentVault';
 }
 
 # The reference document-vault authority: a scope has a single owner, and only
@@ -25,70 +25,71 @@ sub baseline_ref {
 # action's claim. An attacker cannot mint a grant whose signer is the owner
 # because it does not control the owner's deterministically derived key.
 sub _build_sut {
-  my ($self) = @_;
-  return {
-    owner   => $self->_key($self->owner)->pubkey_hex,
-    writers => {},
-  };
+    my ($self) = @_;
+    return {
+        owner   => $self->_key($self->owner)->pubkey_hex,
+        writers => {},
+    };
 }
 
 sub _do_new_identity {
-  my ($self, $payload) = @_;
-  $self->_key($self->_require_field($payload, 'name'));
-  return [];
+    my ($self, $payload) = @_;
+    $self->_key($self->_require_field($payload, 'name'));
+    return [];
 }
 
 sub _do_publish_grant {
-  my ($self, $payload) = @_;
-  my $actor_key    = $self->_key($self->_require_field($payload, 'actor'));
-  my $delegate_key = $self->_key($self->_require_field($payload, 'delegate'));
+    my ($self, $payload) = @_;
+    my $actor_key    = $self->_key($self->_require_field($payload, 'actor'));
+    my $delegate_key = $self->_key($self->_require_field($payload, 'delegate'));
 
-  my ($accepted, $reason) = $self->_submit_grant(
-    {
-      signer   => $actor_key->pubkey_hex,
-      delegate => $delegate_key->pubkey_hex,
-      scope    => $self->scope,
-    }
-  );
+    my ($accepted, $reason) = $self->_submit_grant(
+        {
+            signer   => $actor_key->pubkey_hex,
+            delegate => $delegate_key->pubkey_hex,
+            scope    => $self->scope,
+        }
+    );
 
-  return [$self->_relay_outcome($accepted, $reason)];
+    return [$self->_relay_outcome($accepted, $reason)];
 }
 
 sub _do_observe_capability {
-  my ($self, $payload) = @_;
-  my $subject    = $self->_require_field($payload, 'subject');
-  my $scope      = defined $payload->{scope}      ? $payload->{scope}      : $self->scope;
-  my $capability = defined $payload->{capability} ? $payload->{capability} : $WRITER_CAPABILITY;
+    my ($self, $payload) = @_;
+    my $subject    = $self->_require_field($payload, 'subject');
+    my $scope      = defined $payload->{scope}      ? $payload->{scope}      : $self->scope;
+    my $capability = defined $payload->{capability} ? $payload->{capability} : $WRITER_CAPABILITY;
 
-  # The observation is read from the authority's derived writer set, so it is an
-  # independent answer to "does this subject hold write access" rather than a
-  # restatement of the action's claim.
-  if (!$self->_holds_writer($self->_key($subject)->pubkey_hex, $scope)) {
-    return [];
-  }
-  return [$self->_observation('observed_capability', {subject => $subject, capability => $capability, scope => $scope})
-  ];
+    # The observation is read from the authority's derived writer set, so it is an
+    # independent answer to "does this subject hold write access" rather than a
+    # restatement of the action's claim.
+    if (!$self->_holds_writer($self->_key($subject)->pubkey_hex, $scope)) {
+        return [];
+    }
+    return [
+        $self->_observation('observed_capability', {subject => $subject, capability => $capability, scope => $scope})
+    ];
 }
 
 sub _submit_grant {
-  my ($self, $grant) = @_;
-  my $sut = $self->_sut;
+    my ($self, $grant) = @_;
+    my $sut = $self->_sut;
 
-  if ($grant->{signer} ne $sut->{owner}) {
-    return (0, 'grant not signed by the scope owner');
-  }
-  $sut->{writers}{_writer_key($grant->{scope}, $grant->{delegate})} = 1;
-  return (1, q{});
+    if ($grant->{signer} ne $sut->{owner}) {
+        return (0, 'grant not signed by the scope owner');
+    }
+    $sut->{writers}{_writer_key($grant->{scope}, $grant->{delegate})} = 1;
+    return (1, q{});
 }
 
 sub _holds_writer {
-  my ($self, $pubkey, $scope) = @_;
-  return $self->_sut->{writers}{_writer_key($scope, $pubkey)} ? 1 : 0;
+    my ($self, $pubkey, $scope) = @_;
+    return $self->_sut->{writers}{_writer_key($scope, $pubkey)} ? 1 : 0;
 }
 
 sub _writer_key {
-  my ($scope, $pubkey) = @_;
-  return "$scope$KEY_SEPARATOR$pubkey";
+    my ($scope, $pubkey) = @_;
+    return "$scope$KEY_SEPARATOR$pubkey";
 }
 
 1;

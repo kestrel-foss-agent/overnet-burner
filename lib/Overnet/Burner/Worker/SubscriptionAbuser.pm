@@ -16,70 +16,70 @@ my $SUBSCRIBE_TIMEOUT = 5;
 no Moo;
 
 sub expected_role {
-  return 'subscription_abuser';
+    return 'subscription_abuser';
 }
 
 sub abuse_operation {
-  return 'abusive_subscribe';
+    return 'abusive_subscribe';
 }
 
 sub default_rate {
-  return 20;
+    return 20;
 }
 
 sub register_response_handlers {
-  my ($self, $client, $pending) = @_;
+    my ($self, $client, $pending) = @_;
 
-  # Subscription abuse is measured on the subscription lifecycle, not on
-  # OK: an EOSE means the subscription opened (the abuse got through), a
-  # CLOSED means the relay refused it (the defense fired).
-  my $resolve = sub {
-    my ($subscription_id, $accepted, $message) = @_;
-    my $waiter = delete $pending->{$subscription_id};
-    if ($waiter) {
-      $waiter->send([$accepted, $message]);
-    }
-  };
-  $client->on(eose   => sub { $resolve->($_[0], 1, q{}); });
-  $client->on(closed => sub { $resolve->($_[0], 0, $_[1]); });
+    # Subscription abuse is measured on the subscription lifecycle, not on
+    # OK: an EOSE means the subscription opened (the abuse got through), a
+    # CLOSED means the relay refused it (the defense fired).
+    my $resolve = sub {
+        my ($subscription_id, $accepted, $message) = @_;
+        my $waiter = delete $pending->{$subscription_id};
+        if ($waiter) {
+            $waiter->send([$accepted, $message]);
+        }
+    };
+    $client->on(eose   => sub { $resolve->($_[0], 1, q{}); });
+    $client->on(closed => sub { $resolve->($_[0], 0, $_[1]); });
 
-  return 1;
+    return 1;
 }
 
 sub perform_abuse {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  # Distinct subscription ids that are never closed, so they accumulate on
-  # the connection until the relay's subscription bound (if any) refuses one.
-  my $subscription_id = sprintf 'abuse-%s-%06d', $self->input->{worker_id}, $args{sequence};
-  my $filter          = Net::Nostr::Filter->new(kinds => [7800]);
+    # Distinct subscription ids that are never closed, so they accumulate on
+    # the connection until the relay's subscription bound (if any) refuses one.
+    my $subscription_id = sprintf 'abuse-%s-%06d', $self->input->{worker_id}, $args{sequence};
+    my $filter          = Net::Nostr::Filter->new(kinds => [7800]);
 
-  my $waiter = AnyEvent->condvar;
-  $args{pending}{$subscription_id} = $waiter;
-  my $timeout = AnyEvent->timer(
-    after => $SUBSCRIBE_TIMEOUT,
-    cb    => sub {
-      my $timed_out = delete $args{pending}{$subscription_id};
-      if ($timed_out) {    # uncoverable branch false reason: entry present whenever the timer fires
-        $timed_out->send([0, 'error: subscription timed out']);
-      }
-    },
-  );
+    my $waiter = AnyEvent->condvar;
+    $args{pending}{$subscription_id} = $waiter;
+    my $timeout = AnyEvent->timer(
+        after => $SUBSCRIBE_TIMEOUT,
+        cb    => sub {
+            my $timed_out = delete $args{pending}{$subscription_id};
+            if ($timed_out) {    # uncoverable branch false reason: entry present whenever the timer fires
+                $timed_out->send([0, 'error: subscription timed out']);
+            }
+        },
+    );
 
-  my $started_at = time;
-  my $sent       = eval {
-    $args{client}->subscribe($subscription_id, $filter);
-    1;
-  };
-  my ($accepted, $message);
-  if ($sent) {
-    ($accepted, $message) = @{$waiter->recv};
-  } else {
-    delete $args{pending}{$subscription_id};
-    ($accepted, $message) = (0, 'error: relay connection lost');
-  }
+    my $started_at = time;
+    my $sent       = eval {
+        $args{client}->subscribe($subscription_id, $filter);
+        1;
+    };
+    my ($accepted, $message);
+    if ($sent) {
+        ($accepted, $message) = @{$waiter->recv};
+    } else {
+        delete $args{pending}{$subscription_id};
+        ($accepted, $message) = (0, 'error: relay connection lost');
+    }
 
-  return ($accepted, $message, $started_at, time);
+    return ($accepted, $message, $started_at, time);
 }
 
 1;

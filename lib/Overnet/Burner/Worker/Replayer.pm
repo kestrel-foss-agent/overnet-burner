@@ -15,53 +15,53 @@ my $JSON = JSON->new->utf8->canonical;
 no Moo;
 
 sub expected_role {
-  return 'replayer';
+    return 'replayer';
 }
 
 sub abuse_operation {
-  return 'replay_submit';
+    return 'replay_submit';
 }
 
 sub default_rate {
-  return 5;
+    return 5;
 }
 
 sub build_event {
-  my ($self, $key, $sequence) = @_;
+    my ($self, $key, $sequence) = @_;
 
-  return $key->create_event(
-    kind    => 7800,
-    content => $JSON->encode(
-      {
-        provenance => {type => 'native'},
-        body       => {text => "overnet-burner replay seed", sequence => 0, sent_at => time * 1000},
-      }
-    ),
-    tags => [['overnet_v', '0.1.0'], ['overnet_et', 'burner.publish'], ['v', '0.1.0'], ['t', 'burner.publish']],
-  );
+    return $key->create_event(
+        kind    => 7800,
+        content => $JSON->encode(
+            {
+                provenance => {type => 'native'},
+                body       => {text => "overnet-burner replay seed", sequence => 0, sent_at => time * 1000},
+            }
+        ),
+        tags => [['overnet_v', '0.1.0'], ['overnet_et', 'burner.publish'], ['v', '0.1.0'], ['t', 'burner.publish']],
+    );
 }
 
 sub perform_abuse {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $captured = $self->_captured_event(%args);
+    my $captured = $self->_captured_event(%args);
 
-  return $self->publish_event($args{client}, $captured, $args{pending});
+    return $self->publish_event($args{client}, $captured, $args{pending});
 }
 
 sub _captured_event {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  if (!$self->{captured_event}) {
-    my $seed = $self->build_event($args{key}, $args{sequence});
+    if (!$self->{captured_event}) {
+        my $seed = $self->build_event($args{key}, $args{sequence});
 
-    # Seed the relay with one genuine event, unmeasured: the replay abuse is
-    # resubmitting an event the relay already accepted.
-    $self->publish_event($args{client}, $seed, $args{pending});
-    $self->{captured_event} = $seed;
-  }
+        # Seed the relay with one genuine event, unmeasured: the replay abuse is
+        # resubmitting an event the relay already accepted.
+        $self->publish_event($args{client}, $seed, $args{pending});
+        $self->{captured_event} = $seed;
+    }
 
-  return $self->{captured_event};
+    return $self->{captured_event};
 }
 
 1;

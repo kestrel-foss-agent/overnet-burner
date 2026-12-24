@@ -20,208 +20,208 @@ my $PUBLISH_TIMEOUT = 5;
 no Moo;
 
 sub expected_role {
-  return 'publisher';
+    return 'publisher';
 }
 
 sub run {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $input = $self->input;
-  my $key   = $self->derive_key($input->{seed}, $input->{worker_id});
+    my $input = $self->input;
+    my $key   = $self->derive_key($input->{seed}, $input->{worker_id});
 
-  $self->open_metric_stream;
+    $self->open_metric_stream;
 
-  my %pending;
-  my $client = Net::Nostr::Client->new;
-  $client->on(
-    ok => sub {
-      my ($event_id, $accepted, $message) = @_;
-      my $waiter = delete $pending{$event_id};
-      if ($waiter) {
-        $waiter->send([$accepted ? 1 : 0, $message]);
-      }
-    }
-  );
-  $client->connect($input->{endpoints}{relays}[0]);
-
-  $self->write_ready_file;
-
-  my $stop = 0;
-  local $SIG{TERM} = sub { $stop = 1 };
-
-  my $started = time;
-  $self->{sequence} = 0;
-  for my $phase (@{$self->phases}) {
-    if ($stop) {
-      last;
-    }
-    $self->_run_phase(
-      client  => $client,
-      key     => $key,
-      pending => \%pending,
-      phase   => $phase,
-      started => $started,
-      stop    => \$stop,
+    my %pending;
+    my $client = Net::Nostr::Client->new;
+    $client->on(
+        ok => sub {
+            my ($event_id, $accepted, $message) = @_;
+            my $waiter = delete $pending{$event_id};
+            if ($waiter) {
+                $waiter->send([$accepted ? 1 : 0, $message]);
+            }
+        }
     );
-  }
+    $client->connect($input->{endpoints}{relays}[0]);
 
-  $client->disconnect;
-  $self->close_metric_stream;
+    $self->write_ready_file;
 
-  return;
+    my $stop = 0;
+    local $SIG{TERM} = sub { $stop = 1 };
+
+    my $started = time;
+    $self->{sequence} = 0;
+    for my $phase (@{$self->phases}) {
+        if ($stop) {
+            last;
+        }
+        $self->_run_phase(
+            client  => $client,
+            key     => $key,
+            pending => \%pending,
+            phase   => $phase,
+            started => $started,
+            stop    => \$stop,
+        );
+    }
+
+    $client->disconnect;
+    $self->close_metric_stream;
+
+    return;
 }
 
 sub _run_phase {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $phase       = $args{phase};
-  my $stop        = $args{stop};
-  my $phase_start = $args{started} + $phase->{start_seconds};
-  my $deadline    = $phase_start + $phase->{duration_seconds};
-  my $rate        = $self->phase_rate($phase, 'publish_rate_per_second');
+    my $phase       = $args{phase};
+    my $stop        = $args{stop};
+    my $phase_start = $args{started} + $phase->{start_seconds};
+    my $deadline    = $phase_start + $phase->{duration_seconds};
+    my $rate        = $self->phase_rate($phase, 'publish_rate_per_second');
 
-  if ($rate == 0) {
-    return $self->idle_until($deadline, $stop);
-  }
-
-  my $paced = 0;
-  while (!${$stop} && time < $deadline) {
-    my $scheduled = $phase_start + $paced / $rate;
-    if ($scheduled >= $deadline) {
-      last;
-    }
-    my $wait = $scheduled - time;
-    if ($wait > 0) {
-      sleep $wait;
-    }
-    if (${$stop} || time >= $deadline) {
-      last;
+    if ($rate == 0) {
+        return $self->idle_until($deadline, $stop);
     }
 
-    $paced++;
-    $self->_publish_once(
-      client   => $args{client},
-      key      => $args{key},
-      pending  => $args{pending},
-      sequence => ++$self->{sequence},
-      phase    => $phase->{name},
-    );
-  }
+    my $paced = 0;
+    while (!${$stop} && time < $deadline) {
+        my $scheduled = $phase_start + $paced / $rate;
+        if ($scheduled >= $deadline) {
+            last;
+        }
+        my $wait = $scheduled - time;
+        if ($wait > 0) {
+            sleep $wait;
+        }
+        if (${$stop} || time >= $deadline) {
+            last;
+        }
 
-  return 1;
+        $paced++;
+        $self->_publish_once(
+            client   => $args{client},
+            key      => $args{key},
+            pending  => $args{pending},
+            sequence => ++$self->{sequence},
+            phase    => $phase->{name},
+        );
+    }
+
+    return 1;
 }
 
 sub _publish_once {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $input     = $self->input;
-  my $relay_url = $input->{endpoints}{relays}[0];
+    my $input     = $self->input;
+    my $relay_url = $input->{endpoints}{relays}[0];
 
-  if ( !$args{client}->is_connected
-    && !$self->_reconnect(client => $args{client}, phase => $args{phase})) {
-    return;
-  }
+    if (   !$args{client}->is_connected
+        && !$self->_reconnect(client => $args{client}, phase => $args{phase})) {
+        return;
+    }
 
-  my $event = $args{key}->create_event(
-    kind    => 7800,
-    content => $JSON->encode(
-      {
-        provenance => {type => 'native'},
-        body       => {
-          text     => "overnet-burner publish $args{sequence}",
-          sequence => $args{sequence},
-          sent_at  => time * 1000,
+    my $event = $args{key}->create_event(
+        kind    => 7800,
+        content => $JSON->encode(
+            {
+                provenance => {type => 'native'},
+                body       => {
+                    text     => "overnet-burner publish $args{sequence}",
+                    sequence => $args{sequence},
+                    sent_at  => time * 1000,
+                },
+            }
+        ),
+        tags => [
+            ['overnet_v',   '0.1.0'],
+            ['overnet_et',  'burner.publish'],
+            ['overnet_ot',  'burner.workload'],
+            ['overnet_oid', $self->_workload_object_id],
+            ['v',           '0.1.0'],
+            ['t',           'burner.publish'],
+            ['o',           'burner.workload'],
+            ['d',           $self->_workload_object_id],
+        ],
+    );
+
+    my $waiter = AnyEvent->condvar;
+    $args{pending}{$event->id} = $waiter;
+    my $timeout = AnyEvent->timer(
+        after => $PUBLISH_TIMEOUT,
+        cb    => sub {
+            my $timed_out = delete $args{pending}{$event->id};
+            if ($timed_out) {
+                $timed_out->send([0, 'publish timed out']);
+            }
         },
-      }
-    ),
-    tags => [
-      ['overnet_v',   '0.1.0'],
-      ['overnet_et',  'burner.publish'],
-      ['overnet_ot',  'burner.workload'],
-      ['overnet_oid', $self->_workload_object_id],
-      ['v',           '0.1.0'],
-      ['t',           'burner.publish'],
-      ['o',           'burner.workload'],
-      ['d',           $self->_workload_object_id],
-    ],
-  );
+    );
 
-  my $waiter = AnyEvent->condvar;
-  $args{pending}{$event->id} = $waiter;
-  my $timeout = AnyEvent->timer(
-    after => $PUBLISH_TIMEOUT,
-    cb    => sub {
-      my $timed_out = delete $args{pending}{$event->id};
-      if ($timed_out) {
-        $timed_out->send([0, 'publish timed out']);
-      }
-    },
-  );
+    my $started_at = time;
+    my $sent       = eval {
+        $args{client}->publish($event);
+        1;
+    };
+    my ($accepted, $message);
+    if ($sent) {
+        ($accepted, $message) = @{$waiter->recv};
+    } else {
+        delete $args{pending}{$event->id};
+        ($accepted, $message) = (0, 'relay connection lost');
+    }
+    my $finished_at = time;
 
-  my $started_at = time;
-  my $sent       = eval {
-    $args{client}->publish($event);
-    1;
-  };
-  my ($accepted, $message);
-  if ($sent) {
-    ($accepted, $message) = @{$waiter->recv};
-  } else {
-    delete $args{pending}{$event->id};
-    ($accepted, $message) = (0, 'relay connection lost');
-  }
-  my $finished_at = time;
+    $self->emit_metric(
+        operation   => 'publish',
+        phase       => $args{phase},
+        started_at  => $self->iso_timestamp($started_at),
+        finished_at => $self->iso_timestamp($finished_at),
+        duration_ms => ($finished_at - $started_at) * 1000,
+        status      => $accepted ? 'success' : 'error',
+        event_id    => $event->id,
+        relay_url   => $relay_url,
+        (
+            $accepted
+            ? ()
+            : (error => defined $message && length $message ? $message : 'publish rejected')
+        ),
+    );
 
-  $self->emit_metric(
-    operation   => 'publish',
-    phase       => $args{phase},
-    started_at  => $self->iso_timestamp($started_at),
-    finished_at => $self->iso_timestamp($finished_at),
-    duration_ms => ($finished_at - $started_at) * 1000,
-    status      => $accepted ? 'success' : 'error',
-    event_id    => $event->id,
-    relay_url   => $relay_url,
-    (
-      $accepted
-      ? ()
-      : (error => defined $message && length $message ? $message : 'publish rejected')
-    ),
-  );
-
-  return;
+    return;
 }
 
 sub _reconnect {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $relay_url  = $self->input->{endpoints}{relays}[0];
-  my $started_at = time;
-  my $ok         = eval {
-    $args{client}->connect($relay_url);
-    1;
-  };
-  if ($ok) {
-    return 1;
-  }
+    my $relay_url  = $self->input->{endpoints}{relays}[0];
+    my $started_at = time;
+    my $ok         = eval {
+        $args{client}->connect($relay_url);
+        1;
+    };
+    if ($ok) {
+        return 1;
+    }
 
-  $self->emit_metric(
-    operation   => 'publish',
-    phase       => $args{phase},
-    started_at  => $self->iso_timestamp($started_at),
-    finished_at => $self->iso_timestamp(time),
-    duration_ms => (time - $started_at) * 1000,
-    status      => 'error',
-    relay_url   => $relay_url,
-    error       => 'relay connection lost and reconnect failed',
-  );
+    $self->emit_metric(
+        operation   => 'publish',
+        phase       => $args{phase},
+        started_at  => $self->iso_timestamp($started_at),
+        finished_at => $self->iso_timestamp(time),
+        duration_ms => (time - $started_at) * 1000,
+        status      => 'error',
+        relay_url   => $relay_url,
+        error       => 'relay connection lost and reconnect failed',
+    );
 
-  return 0;
+    return 0;
 }
 
 sub _workload_object_id {
-  my ($self) = @_;
-  my $input = $self->input;
-  return "burner-$input->{run_id}-$input->{worker_id}";
+    my ($self) = @_;
+    my $input = $self->input;
+    return "burner-$input->{run_id}-$input->{worker_id}";
 }
 
 1;

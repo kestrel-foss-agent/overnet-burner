@@ -10,27 +10,27 @@ our $VERSION = '0.001';
 no Moo;
 
 sub expected_role {
-  return 'sybil';
+    return 'sybil';
 }
 
 sub abuse_operation {
-  return 'sybil_publish';
+    return 'sybil_publish';
 }
 
 sub default_rate {
-  return 50;
+    return 50;
 }
 
 sub build_event {
-  my ($self, $key, $sequence) = @_;
+    my ($self, $key, $sequence) = @_;
 
-  # A fresh, deterministic identity per event: the abuse is identity churn,
-  # so each publish comes from a different pubkey. The worker's own key is
-  # ignored.
-  my $input    = $self->input;
-  my $identity = $self->derive_key($input->{seed}, "$input->{worker_id}-sybil-$sequence");
+    # A fresh, deterministic identity per event: the abuse is identity churn,
+    # so each publish comes from a different pubkey. The worker's own key is
+    # ignored.
+    my $input    = $self->input;
+    my $identity = $self->derive_key($input->{seed}, "$input->{worker_id}-sybil-$sequence");
 
-  return $self->native_event($identity, $sequence, "overnet-burner sybil $sequence");
+    return $self->native_event($identity, $sequence, "overnet-burner sybil $sequence");
 }
 
 1;
