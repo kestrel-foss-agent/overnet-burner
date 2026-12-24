@@ -13,112 +13,112 @@ our $VERSION = '0.001';
 has max_steps => (is => 'ro', default => 1000);
 
 sub run {
-  my ($self, %args) = @_;
-  my $driver       = $args{driver};
-  my $arena        = $args{arena};
-  my $oracle       = $args{oracle};
-  my $ground_truth = defined $args{ground_truth} ? $args{ground_truth} : {};
+    my ($self, %args) = @_;
+    my $driver       = $args{driver};
+    my $arena        = $args{arena};
+    my $oracle       = $args{oracle};
+    my $ground_truth = defined $args{ground_truth} ? $args{ground_truth} : {};
 
-  _require_role($driver, 'driver', 'next_actions');
-  _require_role($arena,  'arena',  'apply', 'baseline_ref', 'reset');
-  _require_role($oracle, 'oracle', 'evaluate');
-  if (ref($ground_truth) ne 'HASH') {
-    croak "ground_truth must be an object\n";
-  }
+    _require_role($driver, 'driver', 'next_actions');
+    _require_role($arena,  'arena',  'apply', 'baseline_ref', 'reset');
+    _require_role($oracle, 'oracle', 'evaluate');
+    if (ref($ground_truth) ne 'HASH') {
+        croak "ground_truth must be an object\n";
+    }
 
-  my $session = Overnet::Burner::Adversary::Session->new(
-    session_id         => _required_scalar(\%args, 'session_id'),
-    seed               => _required_scalar(\%args, 'seed'),
-    arena_baseline_ref => $arena->baseline_ref,
-  );
+    my $session = Overnet::Burner::Adversary::Session->new(
+        session_id         => _required_scalar(\%args, 'session_id'),
+        seed               => _required_scalar(\%args, 'seed'),
+        arena_baseline_ref => $arena->baseline_ref,
+    );
 
-  $arena->reset;
-  $self->_drive($driver, $arena, $session);
+    $arena->reset;
+    $self->_drive($driver, $arena, $session);
 
-  my $verdict = $oracle->evaluate(session => $session, ground_truth => $ground_truth);
-  return {session => $session, verdict => $verdict};
+    my $verdict = $oracle->evaluate(session => $session, ground_truth => $ground_truth);
+    return {session => $session, verdict => $verdict};
 }
 
 sub _drive {
-  my ($self, $driver, $arena, $session) = @_;
+    my ($self, $driver, $arena, $session) = @_;
 
-  my $steps = 0;
-  while (1) {
-    my $actions = $driver->next_actions($session);
-    if (ref($actions) ne 'ARRAY') {
-      croak "driver next_actions must return an array reference\n";
-    }
-    if (!@{$actions}) {
-      last;
+    my $steps = 0;
+    while (1) {
+        my $actions = $driver->next_actions($session);
+        if (ref($actions) ne 'ARRAY') {
+            croak "driver next_actions must return an array reference\n";
+        }
+        if (!@{$actions}) {
+            last;
+        }
+
+        for my $action (@{$actions}) {
+            if ($steps >= $self->max_steps) {
+                croak "runner exceeded max_steps ($self->{max_steps})\n";
+            }
+            $steps++;
+            $self->step(arena => $arena, session => $session, action => $action);
+        }
     }
 
-    for my $action (@{$actions}) {
-      if ($steps >= $self->max_steps) {
-        croak "runner exceeded max_steps ($self->{max_steps})\n";
-      }
-      $steps++;
-      $self->step(arena => $arena, session => $session, action => $action);
-    }
-  }
-
-  return;
+    return;
 }
 
 sub step {
-  my ($self, %args) = @_;
-  my $arena   = $args{arena};
-  my $session = $args{session};
-  my $action  = $args{action};
+    my ($self, %args) = @_;
+    my $arena   = $args{arena};
+    my $session = $args{session};
+    my $action  = $args{action};
 
-  if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
-    croak "driver produced an action without a type\n";
-  }
-
-  $session->append_action(type => $action->{type}, payload => $action->{payload});
-
-  my $observations = $arena->apply($action);
-  if (ref($observations) ne 'ARRAY') {
-    croak "arena apply must return an array reference\n";
-  }
-
-  my @recorded;
-  for my $observation (@{$observations}) {
-    if (
-      !(
-           ref($observation) eq 'HASH'
-        && defined $observation->{type}
-        && !ref($observation->{type})
-        && length $observation->{type}
-      )
-    ) {
-      croak "arena produced an observation without a type\n";
+    if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
+        croak "driver produced an action without a type\n";
     }
-    push @recorded, $session->append_observation(type => $observation->{type}, payload => $observation->{payload});
-  }
 
-  return \@recorded;
+    $session->append_action(type => $action->{type}, payload => $action->{payload});
+
+    my $observations = $arena->apply($action);
+    if (ref($observations) ne 'ARRAY') {
+        croak "arena apply must return an array reference\n";
+    }
+
+    my @recorded;
+    for my $observation (@{$observations}) {
+        if (
+            !(
+                   ref($observation) eq 'HASH'
+                && defined $observation->{type}
+                && !ref($observation->{type})
+                && length $observation->{type}
+            )
+        ) {
+            croak "arena produced an observation without a type\n";
+        }
+        push @recorded, $session->append_observation(type => $observation->{type}, payload => $observation->{payload});
+    }
+
+    return \@recorded;
 }
 
 sub _require_role {
-  my ($object, $role, @methods) = @_;
-  if (!blessed($object)) {
-    croak "$role is required\n";
-  }
-  for my $method (@methods) {
-    if (!$object->can($method)) {
-      croak "$role must implement $method\n";
+    my ($object, $role, @methods) = @_;
+    if (!blessed($object)) {
+        croak "$role is required\n";
     }
-  }
-  return;
+    for my $method (@methods) {
+        if (!$object->can($method)) {
+            croak "$role must implement $method\n";
+        }
+    }
+    return;
 }
 
 sub _required_scalar {
-  my ($args, $field) = @_;
-  my $value = $args->{$field};
-  if (!(defined $value && !ref($value) && length $value)) {
-    croak "$field is required\n";
-  }
-  return $value;
+    my ($args, $field) = @_;
+    my $value = $args->{$field};
+    if (!(defined $value && !ref($value) && length $value)) {
+        croak "$field is required\n";
+    }
+    return $value;
 }
 
 1;

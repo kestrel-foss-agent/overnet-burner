@@ -18,115 +18,115 @@ my $PROBE_TIMEOUT = 5;
 no Moo;
 
 sub expected_role {
-  return 'observer';
+    return 'observer';
 }
 
 sub run {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $input     = $self->input;
-  my $endpoints = $input->{endpoints}{relays};
-  my $interval  = $self->_probe_interval;
+    my $input     = $self->input;
+    my $endpoints = $input->{endpoints}{relays};
+    my $interval  = $self->_probe_interval;
 
-  $self->open_metric_stream;
-  $self->write_ready_file;
+    $self->open_metric_stream;
+    $self->write_ready_file;
 
-  my $stop = 0;
-  local $SIG{TERM} = sub { $stop = 1 };
+    my $stop = 0;
+    local $SIG{TERM} = sub { $stop = 1 };
 
-  my $started  = time;
-  my $deadline = $started + $input->{duration_seconds};
-  my $tick     = 0;
+    my $started  = time;
+    my $deadline = $started + $input->{duration_seconds};
+    my $tick     = 0;
 
-  while (!$stop) {
-    my $scheduled = $started + $tick * $interval;
-    if ($scheduled >= $deadline) {
-      last;
+    while (!$stop) {
+        my $scheduled = $started + $tick * $interval;
+        if ($scheduled >= $deadline) {
+            last;
+        }
+        my $wait = $scheduled - time;
+        if ($wait > 0) {
+            sleep $wait;
+        }
+        if ($stop || time >= $deadline) {
+            last;
+        }
+
+        for my $endpoint (@{$endpoints}) {
+            if ($stop || time >= $deadline) {
+                last;
+            }
+            $self->_ping_once(
+                endpoint => $endpoint,
+                phase    => $self->phase_name_at(time - $started),
+            );
+        }
+        $tick++;
     }
-    my $wait = $scheduled - time;
-    if ($wait > 0) {
-      sleep $wait;
-    }
-    if ($stop || time >= $deadline) {
-      last;
-    }
 
-    for my $endpoint (@{$endpoints}) {
-      if ($stop || time >= $deadline) {
-        last;
-      }
-      $self->_ping_once(
-        endpoint => $endpoint,
-        phase    => $self->phase_name_at(time - $started),
-      );
-    }
-    $tick++;
-  }
+    $self->close_metric_stream;
 
-  $self->close_metric_stream;
-
-  return;
+    return;
 }
 
 sub _probe_interval {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $phases   = $self->phases;
-  my $observer = ref $phases->[0]{observer} eq 'HASH' ? $phases->[0]{observer} : {};
-  my $interval = $observer->{probe_interval_seconds};
-  if (!(defined $interval && $interval > 0)) {
-    $interval = 1;
-  }
+    my $phases   = $self->phases;
+    my $observer = ref $phases->[0]{observer} eq 'HASH' ? $phases->[0]{observer} : {};
+    my $interval = $observer->{probe_interval_seconds};
+    if (!(defined $interval && $interval > 0)) {
+        $interval = 1;
+    }
 
-  return $interval;
+    return $interval;
 }
 
 sub _ping_once {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $endpoint   = $args{endpoint};
-  my $started_at = time;
-  my $probed     = eval {
-    my $client = Net::Nostr::Client->new;
-    my $done   = AnyEvent->condvar;
-    my $timer  = AnyEvent->timer(
-      after => $PROBE_TIMEOUT,
-      cb    => sub { $done->send(0) },
-    );
-    $client->on(eose => sub { $done->send(1) });
-    $client->connect($endpoint);
-    $client->subscribe('burner-' . $self->input->{worker_id} . '-ping', Net::Nostr::Filter->new(limit => 0),);
-    my $bounded = $done->recv;
-    $client->disconnect;
+    my $endpoint   = $args{endpoint};
+    my $started_at = time;
+    my $probed     = eval {
+        my $client = Net::Nostr::Client->new;
+        my $done   = AnyEvent->condvar;
+        my $timer  = AnyEvent->timer(
+            after => $PROBE_TIMEOUT,
+            cb    => sub { $done->send(0) },
+        );
+        $client->on(eose => sub { $done->send(1) });
+        $client->connect($endpoint);
+        $client->subscribe('burner-' . $self->input->{worker_id} . '-ping', Net::Nostr::Filter->new(limit => 0),);
+        my $bounded = $done->recv;
+        $client->disconnect;
 
-    if (!$bounded) {
-      die "relay ping timed out\n";
+        if (!$bounded) {
+            die "relay ping timed out\n";
+        }
+        1;
+    };
+    my $finished_at = time;
+
+    my $error;
+    if (!$probed) {
+        ($error) = split /\n/mxs, ($EVAL_ERROR || 'relay ping failed');
     }
-    1;
-  };
-  my $finished_at = time;
 
-  my $error;
-  if (!$probed) {
-    ($error) = split /\n/mxs, ($EVAL_ERROR || 'relay ping failed');
-  }
+    $self->emit_metric(
+        operation   => 'relay_ping',
+        phase       => $args{phase},
+        started_at  => $self->iso_timestamp($started_at),
+        finished_at => $self->iso_timestamp($finished_at),
+        duration_ms => ($finished_at - $started_at) * 1000,
+        status      => $probed ? 'success' : 'error',
+        relay_url   => $endpoint,
+        (
+            $probed
+            ? ()
+            : (error => defined $error && length $error ? $error : 'relay ping failed')
+        ),
+    );
 
-  $self->emit_metric(
-    operation   => 'relay_ping',
-    phase       => $args{phase},
-    started_at  => $self->iso_timestamp($started_at),
-    finished_at => $self->iso_timestamp($finished_at),
-    duration_ms => ($finished_at - $started_at) * 1000,
-    status      => $probed ? 'success' : 'error',
-    relay_url   => $endpoint,
-    (
-      $probed
-      ? ()
-      : (error => defined $error && length $error ? $error : 'relay ping failed')
-    ),
-  );
-
-  return;
+    return;
 }
 
 1;

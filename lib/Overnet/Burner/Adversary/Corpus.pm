@@ -20,28 +20,28 @@ our $VERSION = '0.001';
 has dir => (is => 'ro');
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  return {dir => (defined $args{dir} ? $args{dir} : _default_dir())};
+    return {dir => (defined $args{dir} ? $args{dir} : _default_dir())};
 }
 
 # Load every corpus entry from disk, validated and ordered by name so a run is
 # reproducible. Each entry is an attack that MUST remain defended.
 sub entries {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my @entries;
-  if (-d $self->dir) {
-    for my $path (sort glob File::Spec->catfile($self->dir, '*.json')) {
-      my $entry = read_json_file($path);
-      _validate_entry($entry, $path);
-      push @entries, $entry;
+    my @entries;
+    if (-d $self->dir) {
+        for my $path (sort glob File::Spec->catfile($self->dir, '*.json')) {
+            my $entry = read_json_file($path);
+            _validate_entry($entry, $path);
+            push @entries, $entry;
+        }
     }
-  }
 
-  my @ordered = sort { $a->{name} cmp $b->{name} } @entries;
-  return \@ordered;
+    my @ordered = sort { $a->{name} cmp $b->{name} } @entries;
+    return \@ordered;
 }
 
 # Replay one entry against its application's system under test and return the
@@ -49,20 +49,20 @@ sub entries {
 # attack it encodes is still defended. A regression that reopens the hole flips
 # the verdict.
 sub replay {
-  my ($self, $entry) = @_;
+    my ($self, $entry) = @_;
 
-  _validate_entry($entry, 'entry');
+    _validate_entry($entry, 'entry');
 
-  my $result = Overnet::Burner::Adversary::Runner->new->run(
-    driver       => Overnet::Burner::Adversary::Driver::Scripted->new(actions => $entry->{actions}),
-    arena        => __PACKAGE__->arena_for($entry),
-    oracle       => Overnet::Burner::Adversary::Oracle->new,
-    ground_truth => (ref $entry->{ground_truth} eq 'HASH' ? $entry->{ground_truth} : {}),
-    session_id   => "corpus-$entry->{name}",
-    seed         => (defined $entry->{seed} ? $entry->{seed} : '1'),
-  );
+    my $result = Overnet::Burner::Adversary::Runner->new->run(
+        driver       => Overnet::Burner::Adversary::Driver::Scripted->new(actions => $entry->{actions}),
+        arena        => __PACKAGE__->arena_for($entry),
+        oracle       => Overnet::Burner::Adversary::Oracle->new,
+        ground_truth => (ref $entry->{ground_truth} eq 'HASH' ? $entry->{ground_truth} : {}),
+        session_id   => "corpus-$entry->{name}",
+        seed         => (defined $entry->{seed} ? $entry->{seed} : '1'),
+    );
 
-  return $result->{verdict};
+    return $result->{verdict};
 }
 
 # Build the arena for an entry through its application profile. The entry's
@@ -71,87 +71,87 @@ sub replay {
 # corpus keeps replaying unchanged. C<snapshot_signers> is forwarded when the
 # profile's arena wants it.
 sub arena_for {
-  my ($class, $entry) = @_;
+    my ($class, $entry) = @_;
 
-  my $profile = Overnet::Burner::Adversary::Profile->resolve($entry->{profile});
-  my %params  = (seed => (defined $entry->{seed} ? $entry->{seed} : '1'));
-  if (ref $entry->{snapshot_signers} eq 'ARRAY' && @{$entry->{snapshot_signers}}) {
-    $params{snapshot_signers} = $entry->{snapshot_signers};
-  }
+    my $profile = Overnet::Burner::Adversary::Profile->resolve($entry->{profile});
+    my %params  = (seed => (defined $entry->{seed} ? $entry->{seed} : '1'));
+    if (ref $entry->{snapshot_signers} eq 'ARRAY' && @{$entry->{snapshot_signers}}) {
+        $params{snapshot_signers} = $entry->{snapshot_signers};
+    }
 
-  return $profile->build_arena(%params);
+    return $profile->build_arena(%params);
 }
 
 # Grow the corpus: persist a new entry so it is replayed on every future run.
 # This is how a newly discovered attack (from the fuzzer, the adaptive driver,
 # or by hand) becomes a permanent regression guard.
 sub add {
-  my ($self, $entry) = @_;
+    my ($self, $entry) = @_;
 
-  _validate_entry($entry, 'entry');
-  if (!-d $self->dir) {
-    make_path($self->dir);
-  }
+    _validate_entry($entry, 'entry');
+    if (!-d $self->dir) {
+        make_path($self->dir);
+    }
 
-  my $path = File::Spec->catfile($self->dir, "$entry->{name}.json");
-  write_file($path, json_text(_canonical_entry($entry)));
-  return $path;
+    my $path = File::Spec->catfile($self->dir, "$entry->{name}.json");
+    write_file($path, json_text(_canonical_entry($entry)));
+    return $path;
 }
 
 sub _canonical_entry {
-  my ($entry) = @_;
+    my ($entry) = @_;
 
-  my %persisted = (
-    name             => $entry->{name},
-    profile          => _entry_profile($entry),
-    description      => (defined $entry->{description}      ? $entry->{description}      : q{}),
-    target_invariant => (defined $entry->{target_invariant} ? $entry->{target_invariant} : q{}),
-    seed             => (defined $entry->{seed}             ? $entry->{seed}             : '1'),
-    snapshot_signers => ($entry->{snapshot_signers} || []),
-    actions          => $entry->{actions},
-    ground_truth     => (ref $entry->{ground_truth} eq 'HASH' ? $entry->{ground_truth} : {}),
-  );
-  return \%persisted;
+    my %persisted = (
+        name             => $entry->{name},
+        profile          => _entry_profile($entry),
+        description      => (defined $entry->{description}      ? $entry->{description}      : q{}),
+        target_invariant => (defined $entry->{target_invariant} ? $entry->{target_invariant} : q{}),
+        seed             => (defined $entry->{seed}             ? $entry->{seed}             : '1'),
+        snapshot_signers => ($entry->{snapshot_signers} || []),
+        actions          => $entry->{actions},
+        ground_truth     => (ref $entry->{ground_truth} eq 'HASH' ? $entry->{ground_truth} : {}),
+    );
+    return \%persisted;
 }
 
 sub _entry_profile {
-  my ($entry) = @_;
-  if (defined $entry->{profile} && !ref($entry->{profile}) && length $entry->{profile}) {
-    return $entry->{profile};
-  }
-  return Overnet::Burner::Adversary::Profile->default_name;
+    my ($entry) = @_;
+    if (defined $entry->{profile} && !ref($entry->{profile}) && length $entry->{profile}) {
+        return $entry->{profile};
+    }
+    return Overnet::Burner::Adversary::Profile->default_name;
 }
 
 sub _validate_entry {
-  my ($entry, $where) = @_;
+    my ($entry, $where) = @_;
 
-  if (ref $entry ne 'HASH') {
-    croak "$where must be an object\n";
-  }
-
-  my $name = $entry->{name};
-  if (!(defined $name && !ref($name) && length $name)) {
-    croak "name is required\n";
-  }
-  if ($name !~ /\A[A-Za-z0-9_-]+\z/mxs) {
-    croak "name must be a simple identifier (letters, digits, dash, underscore)\n";
-  }
-
-  if (!(ref $entry->{actions} eq 'ARRAY' && @{$entry->{actions}})) {
-    croak "actions must be a non-empty array\n";
-  }
-  for my $action (@{$entry->{actions}}) {
-    if (!(ref $action eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
-      croak "each action must be an object with a type\n";
+    if (ref $entry ne 'HASH') {
+        croak "$where must be an object\n";
     }
-  }
 
-  return 1;
+    my $name = $entry->{name};
+    if (!(defined $name && !ref($name) && length $name)) {
+        croak "name is required\n";
+    }
+    if ($name !~ /\A[A-Za-z0-9_-]+\z/mxs) {
+        croak "name must be a simple identifier (letters, digits, dash, underscore)\n";
+    }
+
+    if (!(ref $entry->{actions} eq 'ARRAY' && @{$entry->{actions}})) {
+        croak "actions must be a non-empty array\n";
+    }
+    for my $action (@{$entry->{actions}}) {
+        if (!(ref $action eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
+            croak "each action must be an object with a type\n";
+        }
+    }
+
+    return 1;
 }
 
 sub _default_dir {
-  my $here = dirname(abs_path(__FILE__));
-  return File::Spec->catdir($here, (File::Spec->updir) x 4, 'corpus', 'adversary');
+    my $here = dirname(abs_path(__FILE__));
+    return File::Spec->catdir($here, (File::Spec->updir) x 4, 'corpus', 'adversary');
 }
 
 1;

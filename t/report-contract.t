@@ -28,59 +28,59 @@ is $schema->{properties}{report_version}{const}, 1,                      'report
 is $schema->{properties}{schema}{const},         $schema_id,             'schema URI is locked in the report payload';
 
 is $schema->{required}, [
-  qw(
-    report_version
-    schema
-    generated_at
-    run
-    scenario
-    environment
-    topology
-    execution
-    workload
-    metrics
-    thresholds
-    chaos
-    artifacts
-    diagnostics
-    human_summary
-    extensions
-  )
-  ],
-  'top-level required sections are stable';
+    qw(
+        report_version
+        schema
+        generated_at
+        run
+        scenario
+        environment
+        topology
+        execution
+        workload
+        metrics
+        thresholds
+        chaos
+        artifacts
+        diagnostics
+        human_summary
+        extensions
+    )
+    ],
+    'top-level required sections are stable';
 
 is $schema->{properties}{run}{properties}{status}{enum},
-  [qw(created running completed failed aborted)],
-  'run status enum is explicit';
+    [qw(created running completed failed aborted)],
+    'run status enum is explicit';
 is $schema->{properties}{run}{properties}{verdict}{enum}, [
-  qw(
-    not_evaluated
-    smoke_passed
-    performance_passed
-    performance_failed
-    resilience_passed
-    resilience_failed
-    conformance_passed
-    conformance_failed
-    orchestration_failed
-    inconclusive_no_metrics
-    inconclusive_partial_run
-    aborted
-  )
-  ],
-  'run verdict enum is explicit';
+    qw(
+        not_evaluated
+        smoke_passed
+        performance_passed
+        performance_failed
+        resilience_passed
+        resilience_failed
+        conformance_passed
+        conformance_failed
+        orchestration_failed
+        inconclusive_no_metrics
+        inconclusive_partial_run
+        aborted
+    )
+    ],
+    'run verdict enum is explicit';
 is $schema->{properties}{run}{properties}{result_class}{enum},
-  [qw(none orchestration performance resilience conformance)],
-  'result class enum is explicit';
+    [qw(none orchestration performance resilience conformance)],
+    'result class enum is explicit';
 is $schema->{properties}{run}{properties}{perturbations}{items}{enum},
-  [qw(abuse chaos)],
-  'perturbations enumerate the two experiment mechanisms';
+    [qw(abuse chaos)],
+    'perturbations enumerate the two experiment mechanisms';
 is $schema->{'$defs'}{phase}{properties}{status}{enum},
-  [qw(planned skipped running completed failed not_evaluated)],
-  'phase status enum is explicit';
+    [qw(planned skipped running completed failed not_evaluated)],
+    'phase status enum is explicit';
 is $schema->{'$defs'}{threshold}{properties}{status}{enum},
-  [qw(planned not_evaluated passed failed)],
-  'threshold status enum is explicit';
+    [qw(planned not_evaluated passed failed)],
+    'threshold status enum is explicit';
 ok exists $schema->{properties}{extensions}, 'schema has an explicit extension point';
 
 is $example->{report_version}, 1,          'example uses report version 1';
@@ -98,42 +98,42 @@ is $example->{thresholds}[0]{status},       'not_evaluated', 'example threshold 
 is $example->{thresholds}[0]{reason},       'no_metrics',    'example threshold gives structured reason';
 is $example->{chaos}{hooks_configured},     0,               'example records no chaos hooks configured';
 is $example->{diagnostics}{warnings}[0]{code}, 'no_real_workload',
-  'example diagnostics capture the current smoke limitation';
+    'example diagnostics capture the current smoke limitation';
 ok @{$example->{artifacts}} >= 5, 'example lists artifact references';
 
 for my $artifact (@{$example->{artifacts}}) {
-  _assert_required([qw(id path media_type role required sha256 size_bytes)], $artifact, "artifact $artifact->{id}",);
+    _assert_required([qw(id path media_type role required sha256 size_bytes)], $artifact, "artifact $artifact->{id}",);
 }
 
 like $docs, qr/report\.json\ is\ the\ stable\ automation\ contract/mx,
-  'docs define report.json as the automation contract';
+    'docs define report.json as the automation contract';
 like $docs, qr/manifest\.json,\ plan\.json,\ runner\.jsonl,\ and\ metrics\.jsonl\ are\ evidence/mx,
-  'docs distinguish internal evidence from the report contract';
+    'docs distinguish internal evidence from the report contract';
 like $docs, qr/Breaking\ changes\ require\ a\ new\ report_version/mx, 'docs define compatibility rules';
 
 done_testing;
 
 sub _read_json {
-  my ($path) = @_;
+    my ($path) = @_;
 
-  open my $fh, '<', $path or die "open $path: $!";
-  local $/ = undef;
-  return JSON::decode_json(<$fh>);
+    open my $fh, '<', $path or die "open $path: $!";
+    local $/ = undef;
+    return JSON::decode_json(<$fh>);
 }
 
 sub _read_file {
-  my ($path) = @_;
+    my ($path) = @_;
 
-  open my $fh, '<', $path or die "open $path: $!";
-  local $/ = undef;
-  return <$fh>;
+    open my $fh, '<', $path or die "open $path: $!";
+    local $/ = undef;
+    return <$fh>;
 }
 
 sub _assert_required {
-  my ($required, $object, $label) = @_;
+    my ($required, $object, $label) = @_;
 
-  for my $field (@{$required}) {
-    ok exists $object->{$field}, "$label has required field $field";
-  }
-  return;
+    for my $field (@{$required}) {
+        ok exists $object->{$field}, "$label has required field $field";
+    }
+    return;
 }

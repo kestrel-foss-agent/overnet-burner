@@ -13,43 +13,43 @@ has role => (is => 'ro', required => 1);
 no Moo;
 
 sub transport {
-  croak "guest classes must define transport\n";
+    croak "guest classes must define transport\n";
 }
 
 sub make_path {
-  croak "guest classes must define make_path\n";
+    croak "guest classes must define make_path\n";
 }
 
 sub write_file {
-  croak "guest classes must define write_file\n";
+    croak "guest classes must define write_file\n";
 }
 
 sub read_file {
-  croak "guest classes must define read_file\n";
+    croak "guest classes must define read_file\n";
 }
 
 sub run_command {
-  croak "guest classes must define run_command\n";
+    croak "guest classes must define run_command\n";
 }
 
 sub launch {
-  croak "guest classes must define launch\n";
+    croak "guest classes must define launch\n";
 }
 
 sub try_reap {
-  croak "guest classes must define try_reap\n";
+    croak "guest classes must define try_reap\n";
 }
 
 sub signal {
-  croak "guest classes must define signal\n";
+    croak "guest classes must define signal\n";
 }
 
 sub ready_actors {
-  croak "guest classes must define ready_actors\n";
+    croak "guest classes must define ready_actors\n";
 }
 
 sub destroy {
-  return 1;
+    return 1;
 }
 
 1;

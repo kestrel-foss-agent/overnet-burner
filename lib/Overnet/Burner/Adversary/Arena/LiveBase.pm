@@ -23,124 +23,124 @@ has seed => (is => 'ro');
 # arena is only its authority handlers.
 
 sub reset {    ## no critic (Subroutines::ProhibitBuiltinHomonyms)
-  my ($self) = @_;
-  $self->{_keys}        = {};
-  $self->{_grants}      = {};
-  $self->{_clock}       = $BASE_TIME;
-  $self->{_session_seq} = 0;
-  $self->{_sut}         = $self->_build_sut;
-  return;
+    my ($self) = @_;
+    $self->{_keys}        = {};
+    $self->{_grants}      = {};
+    $self->{_clock}       = $BASE_TIME;
+    $self->{_session_seq} = 0;
+    $self->{_sut}         = $self->_build_sut;
+    return;
 }
 
 sub apply {
-  my ($self, $action) = @_;
-  if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
-    croak "apply expects an action object with a type\n";
-  }
-  my $method = "_do_$action->{type}";
-  if (!$self->can($method)) {
-    croak "unknown live action: $action->{type}\n";
-  }
-  my $payload = defined $action->{payload} ? $action->{payload} : {};
-  if (ref($payload) ne 'HASH') {
-    croak "action payload must be an object\n";
-  }
-  return $self->$method($payload);
+    my ($self, $action) = @_;
+    if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
+        croak "apply expects an action object with a type\n";
+    }
+    my $method = "_do_$action->{type}";
+    if (!$self->can($method)) {
+        croak "unknown live action: $action->{type}\n";
+    }
+    my $payload = defined $action->{payload} ? $action->{payload} : {};
+    if (ref($payload) ne 'HASH') {
+        croak "action payload must be an object\n";
+    }
+    return $self->$method($payload);
 }
 
 sub _sut {
-  my ($self) = @_;
-  return $self->{_sut} ||= $self->_build_sut;
+    my ($self) = @_;
+    return $self->{_sut} ||= $self->_build_sut;
 }
 
 sub _key {
-  my ($self, $name) = @_;
-  if (!(defined $name && !ref($name) && length $name)) {
-    croak "identity name is required\n";
-  }
-  my $keys = $self->{_keys} ||= {};
-  return $keys->{$name} ||= $self->_derive_key($name);
+    my ($self, $name) = @_;
+    if (!(defined $name && !ref($name) && length $name)) {
+        croak "identity name is required\n";
+    }
+    my $keys = $self->{_keys} ||= {};
+    return $keys->{$name} ||= $self->_derive_key($name);
 }
 
 sub _derive_key {
-  my ($self, $name) = @_;
-  my $secret_hex = sha256_hex('overnet-burner:adversary:' . $self->seed . ":$name");
-  my $pk         = Crypt::PK::ECC->new;
-  $pk->import_key_raw(pack('H*', $secret_hex), 'secp256k1');
-  my $der = $pk->export_key_der('private');
-  return Net::Nostr::Key->new(privkey => \$der);
+    my ($self, $name) = @_;
+    my $secret_hex = sha256_hex('overnet-burner:adversary:' . $self->seed . ":$name");
+    my $pk         = Crypt::PK::ECC->new;
+    $pk->import_key_raw(pack('H*', $secret_hex), 'secp256k1');
+    my $der = $pk->export_key_der('private');
+    return Net::Nostr::Key->new(privkey => \$der);
 }
 
 sub _base_time {
-  return $BASE_TIME;
+    return $BASE_TIME;
 }
 
 sub _next_time {
-  my ($self) = @_;
-  my $now    = $self->{_clock} ||= $BASE_TIME;
-  $self->{_clock} = $now + 1;
-  return $now;
+    my ($self) = @_;
+    my $now    = $self->{_clock} ||= $BASE_TIME;
+    $self->{_clock} = $now + 1;
+    return $now;
 }
 
 sub _next_session {
-  my ($self) = @_;
-  my $next = ($self->{_session_seq} ||= 0) + 1;
-  $self->{_session_seq} = $next;
-  return "session-$next";
+    my ($self) = @_;
+    my $next = ($self->{_session_seq} ||= 0) + 1;
+    $self->{_session_seq} = $next;
+    return "session-$next";
 }
 
 sub _grants {
-  my ($self) = @_;
-  return $self->{_grants} ||= {};
+    my ($self) = @_;
+    return $self->{_grants} ||= {};
 }
 
 sub _resolve_authority {
-  my ($self, $symbol) = @_;
-  my $id = $self->_grants->{$symbol};
-  if (!defined $id) {
-    croak "unknown authority reference: $symbol\n";
-  }
-  return $id;
+    my ($self, $symbol) = @_;
+    my $id = $self->_grants->{$symbol};
+    if (!defined $id) {
+        croak "unknown authority reference: $symbol\n";
+    }
+    return $id;
 }
 
 sub _relay_outcome {
-  my ($self, $accepted, $reason) = @_;
-  return $self->_observation('relay_outcome',
-    {accepted => ($accepted ? 1 : 0), reason => (defined $reason ? $reason : q{})});
+    my ($self, $accepted, $reason) = @_;
+    return $self->_observation('relay_outcome',
+        {accepted => ($accepted ? 1 : 0), reason => (defined $reason ? $reason : q{})});
 }
 
 sub _observation {
-  my ($self, $type, $payload) = @_;
-  return {type => $type, payload => $payload};
+    my ($self, $type, $payload) = @_;
+    return {type => $type, payload => $payload};
 }
 
 sub _require_field {
-  my ($self, $payload, $field) = @_;
-  my $value = $payload->{$field};
-  if (!(defined $value && !ref($value) && length $value)) {
-    croak "$field is required\n";
-  }
-  return $value;
+    my ($self, $payload, $field) = @_;
+    my $value = $payload->{$field};
+    if (!(defined $value && !ref($value) && length $value)) {
+        croak "$field is required\n";
+    }
+    return $value;
 }
 
 sub _require_kind {
-  my ($self, $payload) = @_;
-  my $kind = $payload->{kind};
-  if (!(defined $kind && !ref($kind) && $kind =~ /\A[1-9][0-9]*\z/mxs)) {
-    croak "kind must be a positive integer\n";
-  }
-  return $kind;
+    my ($self, $payload) = @_;
+    my $kind = $payload->{kind};
+    if (!(defined $kind && !ref($kind) && $kind =~ /\A[1-9][0-9]*\z/mxs)) {
+        croak "kind must be a positive integer\n";
+    }
+    return $kind;
 }
 
 sub _default_scalar {
-  my ($self, $value, $default) = @_;
-  if (!defined $value) {
-    return $default;
-  }
-  if (ref($value) || !length $value) {
-    croak "expected a non-empty scalar\n";
-  }
-  return $value;
+    my ($self, $value, $default) = @_;
+    if (!defined $value) {
+        return $default;
+    }
+    if (ref($value) || !length $value) {
+        croak "expected a non-empty scalar\n";
+    }
+    return $value;
 }
 
 1;

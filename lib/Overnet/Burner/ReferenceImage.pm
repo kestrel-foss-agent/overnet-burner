@@ -15,77 +15,78 @@ use Overnet::Burner::Util qw(write_file);
 our $VERSION = '0.001';
 
 sub ensure {
-  my ($class, %args) = @_;
+    my ($class, %args) = @_;
 
-  my $engine  = $args{engine}  || croak "engine is required\n";
-  my $run_dir = $args{run_dir} || croak "run_dir is required\n";
-  my $tag     = $args{tag}     || croak "tag is required\n";
+    my $engine  = $args{engine}  || croak "engine is required\n";
+    my $run_dir = $args{run_dir} || croak "run_dir is required\n";
+    my $tag     = $args{tag}     || croak "tag is required\n";
 
-  my $context = File::Spec->catdir($run_dir, 'artifacts', 'images', 'reference');
-  $class->write_context($context);
-  $engine->build_image(tag => $tag, context => $context);
+    my $context = File::Spec->catdir($run_dir, 'artifacts', 'images', 'reference');
+    $class->write_context($context);
+    $engine->build_image(tag => $tag, context => $context);
 
-  return $tag;
+    return $tag;
 }
 
 sub write_context {
-  my ($class, $context) = @_;
+    my ($class, $context) = @_;
 
-  my $perl_root   = $ENV{OVERNET_PERL_SOURCE_DIR}   || croak "set OVERNET_PERL_SOURCE_DIR for the image build\n";
-  my $burner_root = $ENV{OVERNET_BURNER_SOURCE_DIR} || croak "set OVERNET_BURNER_SOURCE_DIR for the image build\n";
+    my $perl_root   = $ENV{OVERNET_PERL_SOURCE_DIR}   || croak "set OVERNET_PERL_SOURCE_DIR for the image build\n";
+    my $burner_root = $ENV{OVERNET_BURNER_SOURCE_DIR} || croak "set OVERNET_BURNER_SOURCE_DIR for the image build\n";
 
-  if (-d $context) {
-    remove_tree($context);
-  }
-  make_path($context);
+    if (-d $context) {
+        remove_tree($context);
+    }
+    make_path($context);
 
-  _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'lib'),   File::Spec->catdir($context, 'core-perl', 'lib'));
-  _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'maint'), File::Spec->catdir($context, 'core-perl', 'maint'));
-  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'lib'),  File::Spec->catdir($context, 'relay-perl', 'lib'));
-  _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'bin'),  File::Spec->catdir($context, 'relay-perl', 'bin'));
-  _copy_tree(File::Spec->catdir($burner_root, 'lib'), File::Spec->catdir($context, 'overnet-burner', 'lib'));
-  _copy_tree(File::Spec->catdir($burner_root, 'bin'), File::Spec->catdir($context, 'overnet-burner', 'bin'));
+    _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'lib'), File::Spec->catdir($context, 'core-perl', 'lib'));
+    _copy_tree(File::Spec->catdir($perl_root, 'core-perl', 'maint'),
+        File::Spec->catdir($context, 'core-perl', 'maint'));
+    _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'lib'), File::Spec->catdir($context, 'relay-perl', 'lib'));
+    _copy_tree(File::Spec->catdir($perl_root, 'relay-perl', 'bin'), File::Spec->catdir($context, 'relay-perl', 'bin'));
+    _copy_tree(File::Spec->catdir($burner_root, 'lib'), File::Spec->catdir($context, 'overnet-burner', 'lib'));
+    _copy_tree(File::Spec->catdir($burner_root, 'bin'), File::Spec->catdir($context, 'overnet-burner', 'bin'));
 
-  write_file(File::Spec->catfile($context, 'Dockerfile'), _dockerfile());
+    write_file(File::Spec->catfile($context, 'Dockerfile'), _dockerfile());
 
-  return $context;
+    return $context;
 }
 
 sub _copy_tree {
-  my ($from, $to) = @_;
+    my ($from, $to) = @_;
 
-  if (!-d $from) {
-    croak "reference image source directory does not exist: $from\n";
-  }
+    if (!-d $from) {
+        croak "reference image source directory does not exist: $from\n";
+    }
 
-  make_path($to);
-  find(
-    {
-      no_chdir => 1,
-      wanted   => sub {
-        my $path = $File::Find::name;
-        return if $path eq $from;
-        my $rel = File::Spec->abs2rel($path, $from);
-        return if $rel =~ m{(?:\A|/)[.]git(?:/|\z)}mxs;
+    make_path($to);
+    find(
+        {
+            no_chdir => 1,
+            wanted   => sub {
+                my $path = $File::Find::name;
+                return if $path eq $from;
+                my $rel = File::Spec->abs2rel($path, $from);
+                return if $rel =~ m{(?:\A|/)[.]git(?:/|\z)}mxs;
 
-        my $dest = File::Spec->catfile($to, $rel);
-        if (-d $path) {
-          make_path($dest);
-          return;
-        }
-        make_path(dirname($dest));
-        copy($path, $dest)
-          or croak "copy $path to $dest: $OS_ERROR\n";
-      },
-    },
-    $from,
-  );
+                my $dest = File::Spec->catfile($to, $rel);
+                if (-d $path) {
+                    make_path($dest);
+                    return;
+                }
+                make_path(dirname($dest));
+                copy($path, $dest)
+                    or croak "copy $path to $dest: $OS_ERROR\n";
+            },
+        },
+        $from,
+    );
 
-  return 1;
+    return 1;
 }
 
 sub _dockerfile {
-  return <<'DOCKERFILE';
+    return <<'DOCKERFILE';
 FROM docker.io/library/perl:5.42
 
 ENV PERL_MM_USE_DEFAULT=1

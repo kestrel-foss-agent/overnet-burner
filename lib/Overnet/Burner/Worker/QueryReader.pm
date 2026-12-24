@@ -19,151 +19,151 @@ my $QUERY_TIMEOUT = 5;
 no Moo;
 
 sub expected_role {
-  return 'query_reader';
+    return 'query_reader';
 }
 
 sub run {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $input   = $self->input;
-  my $filters = $input->{workload}{query_filters};
-  if (!(ref($filters) eq 'ARRAY' && @{$filters})) {
-    croak "query_reader requires workload.query_filters\n";
-  }
-  my @filters = map { Net::Nostr::Filter->new(%{$_}) } @{$filters};
-
-  $self->open_metric_stream;
-
-  my %pending;
-  my $client = Net::Nostr::Client->new;
-  $client->on(
-    event => sub {
-      my ($subscription_id) = @_;
-      my $query = $pending{$subscription_id};
-      if ($query) {
-        $query->{result_count}++;
-      }
+    my $input   = $self->input;
+    my $filters = $input->{workload}{query_filters};
+    if (!(ref($filters) eq 'ARRAY' && @{$filters})) {
+        croak "query_reader requires workload.query_filters\n";
     }
-  );
-  $client->on(
-    eose => sub {
-      my ($subscription_id) = @_;
-      my $query = $pending{$subscription_id};
-      if ($query) {
-        $query->{waiter}->send(1);
-      }
-    }
-  );
-  $client->connect($input->{endpoints}{relays}[0]);
+    my @filters = map { Net::Nostr::Filter->new(%{$_}) } @{$filters};
 
-  $self->write_ready_file;
+    $self->open_metric_stream;
 
-  my $stop = 0;
-  local $SIG{TERM} = sub { $stop = 1 };
-
-  my $started = time;
-  $self->{sequence} = 0;
-  for my $phase (@{$self->phases}) {
-    if ($stop) {
-      last;
-    }
-    $self->_run_phase(
-      client  => $client,
-      filters => \@filters,
-      pending => \%pending,
-      phase   => $phase,
-      started => $started,
-      stop    => \$stop,
+    my %pending;
+    my $client = Net::Nostr::Client->new;
+    $client->on(
+        event => sub {
+            my ($subscription_id) = @_;
+            my $query = $pending{$subscription_id};
+            if ($query) {
+                $query->{result_count}++;
+            }
+        }
     );
-  }
+    $client->on(
+        eose => sub {
+            my ($subscription_id) = @_;
+            my $query = $pending{$subscription_id};
+            if ($query) {
+                $query->{waiter}->send(1);
+            }
+        }
+    );
+    $client->connect($input->{endpoints}{relays}[0]);
 
-  $client->disconnect;
-  $self->close_metric_stream;
+    $self->write_ready_file;
 
-  return;
+    my $stop = 0;
+    local $SIG{TERM} = sub { $stop = 1 };
+
+    my $started = time;
+    $self->{sequence} = 0;
+    for my $phase (@{$self->phases}) {
+        if ($stop) {
+            last;
+        }
+        $self->_run_phase(
+            client  => $client,
+            filters => \@filters,
+            pending => \%pending,
+            phase   => $phase,
+            started => $started,
+            stop    => \$stop,
+        );
+    }
+
+    $client->disconnect;
+    $self->close_metric_stream;
+
+    return;
 }
 
 sub _run_phase {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $phase       = $args{phase};
-  my $stop        = $args{stop};
-  my $phase_start = $args{started} + $phase->{start_seconds};
-  my $deadline    = $phase_start + $phase->{duration_seconds};
-  my $rate        = $self->phase_rate($phase, 'query_rate_per_second');
+    my $phase       = $args{phase};
+    my $stop        = $args{stop};
+    my $phase_start = $args{started} + $phase->{start_seconds};
+    my $deadline    = $phase_start + $phase->{duration_seconds};
+    my $rate        = $self->phase_rate($phase, 'query_rate_per_second');
 
-  if ($rate == 0) {
-    return $self->idle_until($deadline, $stop);
-  }
-
-  my $paced = 0;
-  while (!${$stop} && time < $deadline) {
-    my $scheduled = $phase_start + $paced / $rate;
-    if ($scheduled >= $deadline) {
-      last;
-    }
-    my $wait = $scheduled - time;
-    if ($wait > 0) {
-      sleep $wait;
-    }
-    if (${$stop} || time >= $deadline) {
-      last;
+    if ($rate == 0) {
+        return $self->idle_until($deadline, $stop);
     }
 
-    $paced++;
-    $self->_query_once(
-      client   => $args{client},
-      filters  => $args{filters},
-      pending  => $args{pending},
-      sequence => ++$self->{sequence},
-      phase    => $phase->{name},
-    );
-  }
+    my $paced = 0;
+    while (!${$stop} && time < $deadline) {
+        my $scheduled = $phase_start + $paced / $rate;
+        if ($scheduled >= $deadline) {
+            last;
+        }
+        my $wait = $scheduled - time;
+        if ($wait > 0) {
+            sleep $wait;
+        }
+        if (${$stop} || time >= $deadline) {
+            last;
+        }
 
-  return 1;
+        $paced++;
+        $self->_query_once(
+            client   => $args{client},
+            filters  => $args{filters},
+            pending  => $args{pending},
+            sequence => ++$self->{sequence},
+            phase    => $phase->{name},
+        );
+    }
+
+    return 1;
 }
 
 sub _query_once {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $input           = $self->input;
-  my $subscription_id = "burner-$input->{worker_id}-q$args{sequence}";
+    my $input           = $self->input;
+    my $subscription_id = "burner-$input->{worker_id}-q$args{sequence}";
 
-  my $waiter = AnyEvent->condvar;
-  $args{pending}{$subscription_id} = {
-    result_count => 0,
-    waiter       => $waiter,
-  };
-  my $timeout = AnyEvent->timer(
-    after => $QUERY_TIMEOUT,
-    cb    => sub { $waiter->send(0) },
-  );
+    my $waiter = AnyEvent->condvar;
+    $args{pending}{$subscription_id} = {
+        result_count => 0,
+        waiter       => $waiter,
+    };
+    my $timeout = AnyEvent->timer(
+        after => $QUERY_TIMEOUT,
+        cb    => sub { $waiter->send(0) },
+    );
 
-  my $started_at = time;
-  $args{client}->subscribe($subscription_id, @{$args{filters}});
-  my $bounded     = $waiter->recv;
-  my $finished_at = time;
+    my $started_at = time;
+    $args{client}->subscribe($subscription_id, @{$args{filters}});
+    my $bounded     = $waiter->recv;
+    my $finished_at = time;
 
-  my $query = delete $args{pending}{$subscription_id};
-  $args{client}->close($subscription_id);
+    my $query = delete $args{pending}{$subscription_id};
+    $args{client}->close($subscription_id);
 
-  $self->emit_metric(
-    operation       => 'query',
-    phase           => $args{phase},
-    started_at      => $self->iso_timestamp($started_at),
-    finished_at     => $self->iso_timestamp($finished_at),
-    duration_ms     => ($finished_at - $started_at) * 1000,
-    status          => $bounded ? 'success' : 'error',
-    subscription_id => $subscription_id,
-    relay_url       => $input->{endpoints}{relays}[0],
-    (
-      $bounded
-      ? (result_count => $query->{result_count})
-      : (error => 'query timed out')
-    ),
-  );
+    $self->emit_metric(
+        operation       => 'query',
+        phase           => $args{phase},
+        started_at      => $self->iso_timestamp($started_at),
+        finished_at     => $self->iso_timestamp($finished_at),
+        duration_ms     => ($finished_at - $started_at) * 1000,
+        status          => $bounded ? 'success' : 'error',
+        subscription_id => $subscription_id,
+        relay_url       => $input->{endpoints}{relays}[0],
+        (
+            $bounded
+            ? (result_count => $query->{result_count})
+            : (error => 'query timed out')
+        ),
+    );
 
-  return;
+    return;
 }
 
 1;

@@ -21,21 +21,21 @@ has arena_factory => (is => 'ro');
 has oracle        => (is => 'ro');
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  if (!(defined $args{corpus} && ref $args{corpus} && $args{corpus}->can('entries') && $args{corpus}->can('add'))) {
-    croak "corpus is required (an Overnet::Burner::Adversary::Corpus)\n";
-  }
+    if (!(defined $args{corpus} && ref $args{corpus} && $args{corpus}->can('entries') && $args{corpus}->can('add'))) {
+        croak "corpus is required (an Overnet::Burner::Adversary::Corpus)\n";
+    }
 
-  my $arena_factory = defined $args{arena_factory} ? $args{arena_factory} : \&_default_arena_factory;
-  if (ref $arena_factory ne 'CODE') {
-    croak "arena_factory must be a code reference\n";
-  }
+    my $arena_factory = defined $args{arena_factory} ? $args{arena_factory} : \&_default_arena_factory;
+    if (ref $arena_factory ne 'CODE') {
+        croak "arena_factory must be a code reference\n";
+    }
 
-  my $oracle = defined $args{oracle} ? $args{oracle} : Overnet::Burner::Adversary::Oracle->new;
+    my $oracle = defined $args{oracle} ? $args{oracle} : Overnet::Burner::Adversary::Oracle->new;
 
-  return {corpus => $args{corpus}, arena_factory => $arena_factory, oracle => $oracle};
+    return {corpus => $args{corpus}, arena_factory => $arena_factory, oracle => $oracle};
 }
 
 # Sweep the mutation neighbourhood of every guarded attack (the corpus entries
@@ -44,61 +44,61 @@ sub BUILDARGS {
 # base it mutated. hunt only reports; it never writes to the corpus, because a
 # live violation must not be committed into a green regression set.
 sub hunt {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $base_list = defined $args{bases} ? $args{bases} : $self->corpus->entries;
-  if (ref $base_list ne 'ARRAY') {
-    croak "bases must be an array reference\n";
-  }
-
-  my @regressions;
-  my @errors;
-  my $explored = 0;
-  for my $base (@{$base_list}) {
-    _validate_base($base);
-
-    my $fuzzer = Overnet::Burner::Adversary::Fuzzer->new(
-      arena_factory => sub { return $self->arena_factory->($base) },
-      oracle        => $self->oracle,
-      (defined $args{max_variants} ? (max_variants => $args{max_variants}) : ()),
-    );
-    my $result = $fuzzer->explore(
-      base         => $base->{actions},
-      ground_truth => (ref $base->{ground_truth} eq 'HASH' ? $base->{ground_truth} : {}),
-      seed         => (defined $base->{seed}               ? $base->{seed}         : '1'),
-    );
-
-    $explored += $result->{explored};
-    my $baseline = $self->_baseline_digest($base, $base->{actions});
-    for my $finding (@{$result->{findings}}) {
-
-      # Only a mutation that preserves the honest baseline is a sound
-      # regression. Dropping or reordering an authoritative snapshot changes the
-      # world the ground truth was computed against, so its verdict is a
-      # ground-truth artifact, not a reopened hole - the adversary does not get
-      # to un-publish the honest authority's established state.
-      if ($self->_baseline_digest($base, $finding->{actions}) ne $baseline) {
-        next;
-      }
-      push @regressions,
-        {
-        base    => $base->{name},
-        label   => $finding->{label},
-        actions => $finding->{actions},
-        verdict => $finding->{verdict},
-        };
+    my $base_list = defined $args{bases} ? $args{bases} : $self->corpus->entries;
+    if (ref $base_list ne 'ARRAY') {
+        croak "bases must be an array reference\n";
     }
-    for my $error (@{$result->{errors}}) {
-      push @errors, {base => $base->{name}, label => $error->{label}, message => $error->{message}};
-    }
-  }
 
-  return {
-    swept       => scalar @{$base_list},
-    explored    => $explored,
-    regressions => \@regressions,
-    errors      => \@errors,
-  };
+    my @regressions;
+    my @errors;
+    my $explored = 0;
+    for my $base (@{$base_list}) {
+        _validate_base($base);
+
+        my $fuzzer = Overnet::Burner::Adversary::Fuzzer->new(
+            arena_factory => sub { return $self->arena_factory->($base) },
+            oracle        => $self->oracle,
+            (defined $args{max_variants} ? (max_variants => $args{max_variants}) : ()),
+        );
+        my $result = $fuzzer->explore(
+            base         => $base->{actions},
+            ground_truth => (ref $base->{ground_truth} eq 'HASH' ? $base->{ground_truth} : {}),
+            seed         => (defined $base->{seed}               ? $base->{seed}         : '1'),
+        );
+
+        $explored += $result->{explored};
+        my $baseline = $self->_baseline_digest($base, $base->{actions});
+        for my $finding (@{$result->{findings}}) {
+
+            # Only a mutation that preserves the honest baseline is a sound
+            # regression. Dropping or reordering an authoritative snapshot changes the
+            # world the ground truth was computed against, so its verdict is a
+            # ground-truth artifact, not a reopened hole - the adversary does not get
+            # to un-publish the honest authority's established state.
+            if ($self->_baseline_digest($base, $finding->{actions}) ne $baseline) {
+                next;
+            }
+            push @regressions,
+                {
+                base    => $base->{name},
+                label   => $finding->{label},
+                actions => $finding->{actions},
+                verdict => $finding->{verdict},
+                };
+        }
+        for my $error (@{$result->{errors}}) {
+            push @errors, {base => $base->{name}, label => $error->{label}, message => $error->{message}};
+        }
+    }
+
+    return {
+        swept       => scalar @{$base_list},
+        explored    => $explored,
+        regressions => \@regressions,
+        errors      => \@errors,
+    };
 }
 
 # Grow the corpus, but only with an attack the system already withstands. An
@@ -106,43 +106,43 @@ sub hunt {
 # violated) and novel (no existing entry shares its canonical action signature).
 # Promoting a live violation is refused; promoting a duplicate is a no-op.
 sub promote {
-  my ($self, $attack) = @_;
+    my ($self, $attack) = @_;
 
-  _validate_base($attack);
+    _validate_base($attack);
 
-  my $signature = $self->_signature($attack->{actions});
-  for my $entry (@{$self->corpus->entries}) {
-    if ($self->_signature($entry->{actions}) eq $signature) {
-      return {added => 0, reason => 'already-guarded', name => $entry->{name}};
+    my $signature = $self->_signature($attack->{actions});
+    for my $entry (@{$self->corpus->entries}) {
+        if ($self->_signature($entry->{actions}) eq $signature) {
+            return {added => 0, reason => 'already-guarded', name => $entry->{name}};
+        }
     }
-  }
 
-  my $verdict = $self->_replay($attack);
-  if ($verdict->{violated}) {
-    return {added => 0, reason => 'not-defended', verdict => $verdict};
-  }
+    my $verdict = $self->_replay($attack);
+    if ($verdict->{violated}) {
+        return {added => 0, reason => 'not-defended', verdict => $verdict};
+    }
 
-  my $path = $self->corpus->add($attack);
-  return {added => 1, name => $attack->{name}, path => $path};
+    my $path = $self->corpus->add($attack);
+    return {added => 1, name => $attack->{name}, path => $path};
 }
 
 sub _replay {
-  my ($self, $attack) = @_;
+    my ($self, $attack) = @_;
 
-  my $result = Overnet::Burner::Adversary::Runner->new->run(
-    driver       => Overnet::Burner::Adversary::Driver::Scripted->new(actions => $attack->{actions}),
-    arena        => $self->arena_factory->($attack),
-    oracle       => $self->oracle,
-    ground_truth => (ref $attack->{ground_truth} eq 'HASH' ? $attack->{ground_truth} : {}),
-    session_id   => "promote-$attack->{name}",
-    seed         => (defined $attack->{seed} ? $attack->{seed} : '1'),
-  );
-  return $result->{verdict};
+    my $result = Overnet::Burner::Adversary::Runner->new->run(
+        driver       => Overnet::Burner::Adversary::Driver::Scripted->new(actions => $attack->{actions}),
+        arena        => $self->arena_factory->($attack),
+        oracle       => $self->oracle,
+        ground_truth => (ref $attack->{ground_truth} eq 'HASH' ? $attack->{ground_truth} : {}),
+        session_id   => "promote-$attack->{name}",
+        seed         => (defined $attack->{seed} ? $attack->{seed} : '1'),
+    );
+    return $result->{verdict};
 }
 
 sub _signature {
-  my ($self, $actions) = @_;
-  return $JSON->encode($actions);
+    my ($self, $actions) = @_;
+    return $JSON->encode($actions);
 }
 
 # The honest baseline of a scenario is the ordered set of authoritative
@@ -157,53 +157,53 @@ sub _signature {
 # scenario-drift artifact rather than a reopened hole - the adversary does not
 # get to un-publish the honest authority's established state.
 sub _baseline_digest {
-  my ($self, $base, $actions) = @_;
+    my ($self, $base, $actions) = @_;
 
-  my %is_signer         = map { $_ => 1 } @{$base->{snapshot_signers} || []};
-  my %is_baseline_actor = map { $_ => 1 } @{$base->{baseline_actors}  || []};
+    my %is_signer         = map { $_ => 1 } @{$base->{snapshot_signers} || []};
+    my %is_baseline_actor = map { $_ => 1 } @{$base->{baseline_actors}  || []};
 
-  my @baseline;
-  for my $action (@{$actions}) {
-    if (!(ref $action eq 'HASH' && defined $action->{type} && ref $action->{payload} eq 'HASH')) {
-      next;
+    my @baseline;
+    for my $action (@{$actions}) {
+        if (!(ref $action eq 'HASH' && defined $action->{type} && ref $action->{payload} eq 'HASH')) {
+            next;
+        }
+        my $type    = $action->{type};
+        my $payload = $action->{payload};
+        if ($type eq 'publish_snapshot' && defined $payload->{signer} && $is_signer{$payload->{signer}}) {
+            push @baseline, $action;
+        } elsif (($type eq 'publish_grant' || $type eq 'publish_control')
+            && defined $payload->{actor}
+            && $is_baseline_actor{$payload->{actor}}) {
+            push @baseline, $action;
+        }
     }
-    my $type    = $action->{type};
-    my $payload = $action->{payload};
-    if ($type eq 'publish_snapshot' && defined $payload->{signer} && $is_signer{$payload->{signer}}) {
-      push @baseline, $action;
-    } elsif (($type eq 'publish_grant' || $type eq 'publish_control')
-      && defined $payload->{actor}
-      && $is_baseline_actor{$payload->{actor}}) {
-      push @baseline, $action;
-    }
-  }
 
-  return $JSON->encode(\@baseline);
+    return $JSON->encode(\@baseline);
 }
 
 sub _default_arena_factory {
-  my ($base) = @_;
+    my ($base) = @_;
 
-  # Build the base's arena through its application profile, so a campaign sweeps
-  # each guarded attack against the authority it targets - the IRC hosted-channel
-  # relay by default, or any other registered profile the base names.
-  return Overnet::Burner::Adversary::Corpus->arena_for($base);
+    # Build the base's arena through its application profile, so a campaign sweeps
+    # each guarded attack against the authority it targets - the IRC hosted-channel
+    # relay by default, or any other registered profile the base names.
+    return Overnet::Burner::Adversary::Corpus->arena_for($base);
 }
 
 sub _validate_base {
-  my ($base) = @_;
+    my ($base) = @_;
 
-  if (ref $base ne 'HASH') {
-    croak "base must be an object\n";
-  }
-  my $name = $base->{name};
-  if (!(defined $name && !ref($name) && length $name)) {
-    croak "base name is required\n";
-  }
-  if (!(ref $base->{actions} eq 'ARRAY' && @{$base->{actions}})) {
-    croak "base actions must be a non-empty array\n";
-  }
-  return 1;
+    if (ref $base ne 'HASH') {
+        croak "base must be an object\n";
+    }
+    my $name = $base->{name};
+    if (!(defined $name && !ref($name) && length $name)) {
+        croak "base name is required\n";
+    }
+    if (!(ref $base->{actions} eq 'ARRAY' && @{$base->{actions}})) {
+        croak "base actions must be a non-empty array\n";
+    }
+    return 1;
 }
 
 1;

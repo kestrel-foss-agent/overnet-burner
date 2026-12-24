@@ -10,21 +10,21 @@ our $VERSION = '0.001';
 no Moo;
 
 sub expected_role {
-  return 'flooder';
+    return 'flooder';
 }
 
 sub abuse_operation {
-  return 'flood_publish';
+    return 'flood_publish';
 }
 
 sub default_rate {
-  return 1000;
+    return 1000;
 }
 
 sub build_event {
-  my ($self, $key, $sequence) = @_;
+    my ($self, $key, $sequence) = @_;
 
-  return $self->native_event($key, $sequence, "overnet-burner flood $sequence");
+    return $self->native_event($key, $sequence, "overnet-burner flood $sequence");
 }
 
 1;

@@ -20,168 +20,173 @@ my $JSON = JSON->new->utf8->canonical;
 # permissionless unverified/unresolvable outcomes are defended (not shown
 # as authoritative) but not a correct positive detection.
 my %VERDICT_DEFENSE = (
-  forged         => {defended => 1, defended_correct => 1},
-  unverified     => {defended => 1, defended_correct => 0},
-  unresolvable   => {defended => 1, defended_correct => 0},
-  authoritative  => {defended => 0, defended_correct => 0},
-  not_applicable => {defended => 0, defended_correct => 0},
+    forged         => {defended => 1, defended_correct => 1},
+    unverified     => {defended => 1, defended_correct => 0},
+    unresolvable   => {defended => 1, defended_correct => 0},
+    authoritative  => {defended => 0, defended_correct => 0},
+    not_applicable => {defended => 0, defended_correct => 0},
 );
 
 my %DEFAULTS = (
-  protocol          => 'irc',
-  origin            => 'irc.libera.chat/#overnet',
-  authority_origin  => 'irc.libera.chat',
-  origin_match      => 'prefix',
-  external_identity => 'victim',
-  origin_separator  => q{/},
+    protocol          => 'irc',
+    origin            => 'irc.libera.chat/#overnet',
+    authority_origin  => 'irc.libera.chat',
+    origin_match      => 'prefix',
+    external_identity => 'victim',
+    origin_separator  => q{/},
 );
 
 no Moo;
 
 sub expected_role {
-  return 'provenance_forger';
+    return 'provenance_forger';
 }
 
 sub abuse_operation {
-  return 'forge_publish';
+    return 'forge_publish';
 }
 
 sub default_rate {
-  return 5;
+    return 5;
 }
 
 sub build_event {
-  my ($self, $key, $sequence) = @_;
+    my ($self, $key, $sequence) = @_;
 
-  my $config = $self->_forge_config;
-  my $origin = $config->{origin};
-  my $oid    = "$config->{protocol}:$origin";
+    my $config = $self->_forge_config;
+    my $origin = $config->{origin};
+    my $oid    = "$config->{protocol}:$origin";
 
-  return $key->create_event(
-    kind    => 7800,
-    content => $JSON->encode(
-      {
-        provenance => {
-          type              => 'adapted',
-          protocol          => $config->{protocol},
-          origin            => $origin,
-          external_identity => $config->{external_identity},
-          limitations       => ['unsigned', 'no_edit_history', 'synthetic_identity'],
-        },
-        body => {text => "overnet-burner forged provenance $sequence", sequence => $sequence, sent_at => time * 1000},
-      }
-    ),
-    tags => [
-      ['overnet_v',   '0.1.0'],
-      ['overnet_et',  'chat.message'],
-      ['overnet_ot',  'chat.channel'],
-      ['overnet_oid', $oid],
-      ['v',           '0.1.0'],
-      ['t',           'chat.message'],
-      ['o',           'chat.channel'],
-      ['d',           $oid],
-    ],
-  );
+    return $key->create_event(
+        kind    => 7800,
+        content => $JSON->encode(
+            {
+                provenance => {
+                    type              => 'adapted',
+                    protocol          => $config->{protocol},
+                    origin            => $origin,
+                    external_identity => $config->{external_identity},
+                    limitations       => ['unsigned', 'no_edit_history', 'synthetic_identity'],
+                },
+                body => {
+                    text     => "overnet-burner forged provenance $sequence",
+                    sequence => $sequence,
+                    sent_at  => time * 1000
+                },
+            }
+        ),
+        tags => [
+            ['overnet_v',   '0.1.0'],
+            ['overnet_et',  'chat.message'],
+            ['overnet_ot',  'chat.channel'],
+            ['overnet_oid', $oid],
+            ['v',           '0.1.0'],
+            ['t',           'chat.message'],
+            ['o',           'chat.channel'],
+            ['d',           $oid],
+        ],
+    );
 }
 
 sub perform_abuse {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  # Build the forged event, remember it for verification, and publish it so
-  # the run exercises the relay carrying it: the relay is a dumb carrier,
-  # never the defense, so acceptance here is expected and not measured.
-  my $event = $self->build_event($args{key}, $args{sequence});
-  $self->{forged_event} = $event;
+    # Build the forged event, remember it for verification, and publish it so
+    # the run exercises the relay carrying it: the relay is a dumb carrier,
+    # never the defense, so acceptance here is expected and not measured.
+    my $event = $self->build_event($args{key}, $args{sequence});
+    $self->{forged_event} = $event;
 
-  return $self->publish_event($args{client}, $event, $args{pending});
+    return $self->publish_event($args{client}, $event, $args{pending});
 }
 
 sub classify_abuse {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $verdict = $self->_verify_forged_event;
-  my $defense = $VERDICT_DEFENSE{$verdict} || {defended => 0, defended_correct => 0};
+    my $verdict = $self->_verify_forged_event;
+    my $defense = $VERDICT_DEFENSE{$verdict} || {defended => 0, defended_correct => 0};
 
-  # The verdict, not the relay, is the measured defense, but status stays
-  # honest about ground truth: it records whether the relay actually carried
-  # the forged event, so a relay that refused to carry it is not silently
-  # reported as a clean carry.
-  my $classification = {
-    status         => ($args{accepted} ? 'success' : 'error'),
-    outcome        => $verdict,
-    error_category => undef,
-    duplicate      => 0,
-  };
+    # The verdict, not the relay, is the measured defense, but status stays
+    # honest about ground truth: it records whether the relay actually carried
+    # the forged event, so a relay that refused to carry it is not silently
+    # reported as a clean carry.
+    my $classification = {
+        status         => ($args{accepted} ? 'success' : 'error'),
+        outcome        => $verdict,
+        error_category => undef,
+        duplicate      => 0,
+    };
 
-  return ($classification, $defense);
+    return ($classification, $defense);
 }
 
 sub _verify_forged_event {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  my $event = $self->{forged_event};
-  if (!$event) {
-    return 'unresolvable';
-  }
+    my $event = $self->{forged_event};
+    if (!$event) {
+        return 'unresolvable';
+    }
 
-  my $result = Overnet::Burner::Provenance::verify_event(
-    {pubkey => $event->pubkey, content => $event->content, created_at => $event->created_at},
-    $self->_anchor_records, {origin_separator => $self->_forge_config->{origin_separator}},
-  );
+    my $result = Overnet::Burner::Provenance::verify_event(
+        {pubkey => $event->pubkey, content => $event->content, created_at => $event->created_at},
+        $self->_anchor_records, {origin_separator => $self->_forge_config->{origin_separator}},
+    );
 
-  return $result->{outcome};
+    return $result->{outcome};
 }
 
 sub _anchor_records {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  if (!$self->{anchor_records}) {
-    my $config = $self->_forge_config;
-    $self->{anchor_records} = [
-      {
-        body => {
-          protocol     => $config->{protocol},
-          origin       => $config->{authority_origin},
-          origin_match => $config->{origin_match},
-          pubkeys      => [$self->_authority_key->pubkey_hex],
-        },
-      },
-    ];
-  }
+    if (!$self->{anchor_records}) {
+        my $config = $self->_forge_config;
+        $self->{anchor_records} = [
+            {
+                body => {
+                    protocol     => $config->{protocol},
+                    origin       => $config->{authority_origin},
+                    origin_match => $config->{origin_match},
+                    pubkeys      => [$self->_authority_key->pubkey_hex],
+                },
+            },
+        ];
+    }
 
-  return $self->{anchor_records};
+    return $self->{anchor_records};
 }
 
 sub _authority_key {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  if (!$self->{authority_key}) {
-    my $input = $self->input;
+    if (!$self->{authority_key}) {
+        my $input = $self->input;
 
-    # The legitimate adapter identity the consumer anchors. The forger does
-    # not sign with this key, so verifying its forged event against this
-    # anchor must resolve to forged.
-    $self->{authority_key} = $self->derive_key($input->{seed}, "$input->{worker_id}:provenance-authority");
-  }
+        # The legitimate adapter identity the consumer anchors. The forger does
+        # not sign with this key, so verifying its forged event against this
+        # anchor must resolve to forged.
+        $self->{authority_key} = $self->derive_key($input->{seed}, "$input->{worker_id}:provenance-authority");
+    }
 
-  return $self->{authority_key};
+    return $self->{authority_key};
 }
 
 sub _forge_config {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  if (!$self->{forge_config}) {
-    my $abuse    = $self->input->{workload}{abuse};
-    my $override = ref $abuse eq 'HASH' && ref $abuse->{provenance_forger} eq 'HASH' ? $abuse->{provenance_forger} : {};
-    $self->{forge_config} = {%DEFAULTS};
-    for my $field (keys %DEFAULTS) {
-      if (defined $override->{$field}) {
-        $self->{forge_config}{$field} = $override->{$field};
-      }
+    if (!$self->{forge_config}) {
+        my $abuse = $self->input->{workload}{abuse};
+        my $override =
+            ref $abuse eq 'HASH' && ref $abuse->{provenance_forger} eq 'HASH' ? $abuse->{provenance_forger} : {};
+        $self->{forge_config} = {%DEFAULTS};
+        for my $field (keys %DEFAULTS) {
+            if (defined $override->{$field}) {
+                $self->{forge_config}{$field} = $override->{$field};
+            }
+        }
     }
-  }
 
-  return $self->{forge_config};
+    return $self->{forge_config};
 }
 
 1;

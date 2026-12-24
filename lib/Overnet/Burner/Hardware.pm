@@ -8,145 +8,145 @@ use POSIX    qw(ceil uname);
 
 our $VERSION   = '0.001';
 our @EXPORT_OK = qw(
-  host_architecture
-  requirement_minimums
-  validate_requirements
+    host_architecture
+    requirement_minimums
+    validate_requirements
 );
 
 my %MEMORY_UNIT_MB = (
-  MB  => 1_000_000 / 1_048_576,
-  MiB => 1,
-  GB  => 1_000_000_000 / 1_048_576,
-  GiB => 1024,
+    MB  => 1_000_000 / 1_048_576,
+    MiB => 1,
+    GB  => 1_000_000_000 / 1_048_576,
+    GiB => 1024,
 );
 
 sub host_architecture {
-  return (uname())[4];
+    return (uname())[4];
 }
 
 sub validate_requirements {
-  my ($hardware, $path, %options) = @_;
+    my ($hardware, $path, %options) = @_;
 
-  if (ref $hardware ne 'HASH') {
-    croak "$path must be a mapping\n";
-  }
-  if (exists $hardware->{and} || exists $hardware->{or}) {
-    croak "$path and/or groups are not implemented yet\n";
-  }
-  for my $key (sort keys %{$hardware}) {
-    if ($key eq 'arch') {
-      _validate_arch($hardware->{arch}, $path, $options{construct});
-    } elsif ($key eq 'memory') {
-      _parse_memory($hardware->{memory}, $path);
-    } elsif ($key eq 'cpu') {
-      _validate_cpu($hardware->{cpu}, $path);
-    } else {
-      croak "$path.$key is not an implemented hardware requirement (arch, memory, cpu.cores)\n";
+    if (ref $hardware ne 'HASH') {
+        croak "$path must be a mapping\n";
     }
-  }
+    if (exists $hardware->{and} || exists $hardware->{or}) {
+        croak "$path and/or groups are not implemented yet\n";
+    }
+    for my $key (sort keys %{$hardware}) {
+        if ($key eq 'arch') {
+            _validate_arch($hardware->{arch}, $path, $options{construct});
+        } elsif ($key eq 'memory') {
+            _parse_memory($hardware->{memory}, $path);
+        } elsif ($key eq 'cpu') {
+            _validate_cpu($hardware->{cpu}, $path);
+        } else {
+            croak "$path.$key is not an implemented hardware requirement (arch, memory, cpu.cores)\n";
+        }
+    }
 
-  return 1;
+    return 1;
 }
 
 sub requirement_minimums {
-  my ($hardware) = @_;
+    my ($hardware) = @_;
 
-  if (ref $hardware ne 'HASH') {
-    return;
-  }
+    if (ref $hardware ne 'HASH') {
+        return;
+    }
 
-  my %minimums;
-  if (exists $hardware->{memory}) {
-    $minimums{memory_mb} = _parse_memory($hardware->{memory}, 'hardware');
-  }
-  if (ref $hardware->{cpu} eq 'HASH' && exists $hardware->{cpu}{cores}) {
-    $minimums{cpus} = _parse_cores($hardware->{cpu}{cores}, 'hardware');
-  }
+    my %minimums;
+    if (exists $hardware->{memory}) {
+        $minimums{memory_mb} = _parse_memory($hardware->{memory}, 'hardware');
+    }
+    if (ref $hardware->{cpu} eq 'HASH' && exists $hardware->{cpu}{cores}) {
+        $minimums{cpus} = _parse_cores($hardware->{cpu}{cores}, 'hardware');
+    }
 
-  return %minimums;
+    return %minimums;
 }
 
 sub _validate_arch {
-  my ($value, $path, $construct) = @_;
+    my ($value, $path, $construct) = @_;
 
-  if (ref $value || !defined $value || !length $value) {
-    croak "$path.arch must be a non-empty string\n";
-  }
+    if (ref $value || !defined $value || !length $value) {
+        croak "$path.arch must be a non-empty string\n";
+    }
 
-  # Only a group that CONSTRUCTS guests is bound to the controller's
-  # architecture; attached groups may truthfully declare what their
-  # existing guests are.
-  if (!$construct) {
+    # Only a group that CONSTRUCTS guests is bound to the controller's
+    # architecture; attached groups may truthfully declare what their
+    # existing guests are.
+    if (!$construct) {
+        return 1;
+    }
+    my $host = host_architecture();
+    if ($value ne $host) {
+        croak "$path.arch $value does not match the host architecture $host"
+            . " (only host-architecture guests are implemented)\n";
+    }
+
     return 1;
-  }
-  my $host = host_architecture();
-  if ($value ne $host) {
-    croak "$path.arch $value does not match the host architecture $host"
-      . " (only host-architecture guests are implemented)\n";
-  }
-
-  return 1;
 }
 
 sub _validate_cpu {
-  my ($cpu, $path) = @_;
+    my ($cpu, $path) = @_;
 
-  if (ref $cpu ne 'HASH') {
-    croak "$path.cpu must be a mapping\n";
-  }
-  for my $key (sort keys %{$cpu}) {
-    if ($key ne 'cores') {
-      croak "$path.cpu.$key is not an implemented hardware requirement (arch, memory, cpu.cores)\n";
+    if (ref $cpu ne 'HASH') {
+        croak "$path.cpu must be a mapping\n";
     }
-  }
-  if (exists $cpu->{cores}) {
-    _parse_cores($cpu->{cores}, $path);
-  }
+    for my $key (sort keys %{$cpu}) {
+        if ($key ne 'cores') {
+            croak "$path.cpu.$key is not an implemented hardware requirement (arch, memory, cpu.cores)\n";
+        }
+    }
+    if (exists $cpu->{cores}) {
+        _parse_cores($cpu->{cores}, $path);
+    }
 
-  return 1;
+    return 1;
 }
 
 sub _parse_memory {
-  my ($value, $path) = @_;
+    my ($value, $path) = @_;
 
-  my (undef, $number, $unit) = _parse_comparison($value, "$path.memory");
-  if (!(defined $unit && exists $MEMORY_UNIT_MB{$unit})) {
-    croak "$path.memory must include a unit (MB, MiB, GB, GiB)\n";
-  }
-  if ($number <= 0) {
-    croak "$path.memory must be positive\n";
-  }
+    my (undef, $number, $unit) = _parse_comparison($value, "$path.memory");
+    if (!(defined $unit && exists $MEMORY_UNIT_MB{$unit})) {
+        croak "$path.memory must include a unit (MB, MiB, GB, GiB)\n";
+    }
+    if ($number <= 0) {
+        croak "$path.memory must be positive\n";
+    }
 
-  return ceil($number * $MEMORY_UNIT_MB{$unit});
+    return ceil($number * $MEMORY_UNIT_MB{$unit});
 }
 
 sub _parse_cores {
-  my ($value, $path) = @_;
+    my ($value, $path) = @_;
 
-  my (undef, $number, $unit) = _parse_comparison($value, "$path.cpu.cores");
-  if (defined $unit || $number != int $number || $number < 1) {
-    croak "$path.cpu.cores must be a positive integer\n";
-  }
+    my (undef, $number, $unit) = _parse_comparison($value, "$path.cpu.cores");
+    if (defined $unit || $number != int $number || $number < 1) {
+        croak "$path.cpu.cores must be a positive integer\n";
+    }
 
-  return int $number;
+    return int $number;
 }
 
 sub _parse_comparison {
-  my ($value, $path) = @_;
+    my ($value, $path) = @_;
 
-  if (ref $value || !defined $value) {
-    croak "$path must be a number or a comparison like \">= 4\"\n";
-  }
-  my ($operator, $rest) = "$value" =~ /\A\s*(>=|<=|!=|=~|=|>|<)?\s*(.*?)\s*\z/mxs;
-  my ($number,   $unit) = $rest    =~ /\A([0-9]+(?:[.][0-9]+)?)(?:\s*([A-Za-z]+))?\z/mxs;
-  if (!defined $number) {
-    croak "$path must be a number or a comparison like \">= 4\"\n";
-  }
-  if (defined $operator && length $operator && $operator ne q{=} && $operator ne q{>=}) {
-    croak "$path operator $operator is not implemented yet (=, >=)\n";
-  }
+    if (ref $value || !defined $value) {
+        croak "$path must be a number or a comparison like \">= 4\"\n";
+    }
+    my ($operator, $rest) = "$value" =~ /\A\s*(>=|<=|!=|=~|=|>|<)?\s*(.*?)\s*\z/mxs;
+    my ($number,   $unit) = $rest    =~ /\A([0-9]+(?:[.][0-9]+)?)(?:\s*([A-Za-z]+))?\z/mxs;
+    if (!defined $number) {
+        croak "$path must be a number or a comparison like \">= 4\"\n";
+    }
+    if (defined $operator && length $operator && $operator ne q{=} && $operator ne q{>=}) {
+        croak "$path operator $operator is not implemented yet (=, >=)\n";
+    }
 
-  return ($operator, $number, $unit);
+    return ($operator, $number, $unit);
 }
 
 1;

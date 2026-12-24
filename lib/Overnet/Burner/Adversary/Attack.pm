@@ -15,77 +15,77 @@ our $VERSION = '0.001';
 # sessions and interactions -- so a different application swaps its own catalog
 # in behind the same interface. See L<Overnet::Burner::Adversary::Profile>.
 sub _catalog {
-  return Overnet::Burner::Adversary::Profile->default_profile->attack_catalog;
+    return Overnet::Burner::Adversary::Profile->default_profile->attack_catalog;
 }
 
 sub names {
-  return [sort keys %{_catalog()}];
+    return [sort keys %{_catalog()}];
 }
 
 sub attack {
-  my ($class, $name) = @_;
-  my $catalog = _catalog();
-  if (!(defined $name && !ref($name) && exists $catalog->{$name})) {
-    my $shown = defined $name && !ref($name) ? $name : '(undef)';
-    croak "unknown attack: $shown\n";
-  }
-  return $catalog->{$name};
+    my ($class, $name) = @_;
+    my $catalog = _catalog();
+    if (!(defined $name && !ref($name) && exists $catalog->{$name})) {
+        my $shown = defined $name && !ref($name) ? $name : '(undef)';
+        croak "unknown attack: $shown\n";
+    }
+    return $catalog->{$name};
 }
 
 sub session {
-  my ($class, $name, %args) = @_;
-  my $attack  = $class->attack($name);
-  my $outcome = defined $args{outcome} ? $args{outcome} : 'exploited';
-  if (!($outcome eq 'defended' || $outcome eq 'exploited')) {
-    croak "outcome must be defended or exploited\n";
-  }
+    my ($class, $name, %args) = @_;
+    my $attack  = $class->attack($name);
+    my $outcome = defined $args{outcome} ? $args{outcome} : 'exploited';
+    if (!($outcome eq 'defended' || $outcome eq 'exploited')) {
+        croak "outcome must be defended or exploited\n";
+    }
 
-  my $session = Overnet::Burner::Adversary::Session->new(
-    session_id         => "$name-$outcome",
-    seed               => (defined $args{seed} ? $args{seed} : '1'),
-    arena_baseline_ref => 'catalog',
-  );
-  for my $action (@{$attack->{actions}}) {
-    $session->append_action(type => $action->{type}, payload => _copy($action->{payload}));
-  }
-  for my $observation (@{$attack->{$outcome}}) {
-    $session->append_observation(type => $observation->{type}, payload => _copy($observation->{payload}));
-  }
-  return $session;
+    my $session = Overnet::Burner::Adversary::Session->new(
+        session_id         => "$name-$outcome",
+        seed               => (defined $args{seed} ? $args{seed} : '1'),
+        arena_baseline_ref => 'catalog',
+    );
+    for my $action (@{$attack->{actions}}) {
+        $session->append_action(type => $action->{type}, payload => _copy($action->{payload}));
+    }
+    for my $observation (@{$attack->{$outcome}}) {
+        $session->append_observation(type => $observation->{type}, payload => _copy($observation->{payload}));
+    }
+    return $session;
 }
 
 sub interaction {
-  my ($class, $name, %args) = @_;
-  my $attack  = $class->attack($name);
-  my $outcome = defined $args{outcome} ? $args{outcome} : 'exploited';
-  if (!($outcome eq 'defended' || $outcome eq 'exploited')) {
-    croak "outcome must be defended or exploited\n";
-  }
+    my ($class, $name, %args) = @_;
+    my $attack  = $class->attack($name);
+    my $outcome = defined $args{outcome} ? $args{outcome} : 'exploited';
+    if (!($outcome eq 'defended' || $outcome eq 'exploited')) {
+        croak "outcome must be defended or exploited\n";
+    }
 
-  my @actions   = map { _copy($_) } @{$attack->{actions}};
-  my @responses = map { [] } @actions;
+    my @actions   = map { _copy($_) } @{$attack->{actions}};
+    my @responses = map { [] } @actions;
 
-  # The catalog's outcome observations are the whole transcript for the attack;
-  # a recorded arena aligns one response batch to each action, so we attach the
-  # entire transcript to the final action. The oracle judges the session by its
-  # observations regardless of which action they trail, so the verdict matches
-  # the equivalent Attack->session exactly.
-  if (@responses) {
-    $responses[-1] = [map { _copy($_) } @{$attack->{$outcome}}];
-  }
+    # The catalog's outcome observations are the whole transcript for the attack;
+    # a recorded arena aligns one response batch to each action, so we attach the
+    # entire transcript to the final action. The oracle judges the session by its
+    # observations regardless of which action they trail, so the verdict matches
+    # the equivalent Attack->session exactly.
+    if (@responses) {
+        $responses[-1] = [map { _copy($_) } @{$attack->{$outcome}}];
+    }
 
-  return {actions => \@actions, responses => \@responses};
+    return {actions => \@actions, responses => \@responses};
 }
 
 sub _copy {
-  my ($value) = @_;
-  if (ref($value) eq 'HASH') {
-    return {map { $_ => _copy($value->{$_}) } keys %{$value}};
-  }
-  if (ref($value) eq 'ARRAY') {
-    return [map { _copy($_) } @{$value}];
-  }
-  return $value;
+    my ($value) = @_;
+    if (ref($value) eq 'HASH') {
+        return {map { $_ => _copy($value->{$_}) } keys %{$value}};
+    }
+    if (ref($value) eq 'ARRAY') {
+        return [map { _copy($_) } @{$value}];
+    }
+    return $value;
 }
 
 1;

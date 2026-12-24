@@ -16,154 +16,154 @@ has version => (is => 'ro', required => 1);
 no Moo;
 
 sub detect {
-  my ($class, %args) = @_;
+    my ($class, %args) = @_;
 
-  my $requested = $args{engine} || 'auto';
-  my %binary    = (
-    docker => $ENV{OVERNET_BURNER_DOCKER} || 'docker',
-    podman => $ENV{OVERNET_BURNER_PODMAN} || 'podman',
-  );
+    my $requested = $args{engine} || 'auto';
+    my %binary    = (
+        docker => $ENV{OVERNET_BURNER_DOCKER} || 'docker',
+        podman => $ENV{OVERNET_BURNER_PODMAN} || 'podman',
+    );
 
-  my @candidates = $requested eq 'auto' ? qw(docker podman) : ($requested);
-  for my $candidate (@candidates) {
-    my $engine = $class->_probe($binary{$candidate});
-    if ($engine) {
-      return $engine;
+    my @candidates = $requested eq 'auto' ? qw(docker podman) : ($requested);
+    for my $candidate (@candidates) {
+        my $engine = $class->_probe($binary{$candidate});
+        if ($engine) {
+            return $engine;
+        }
     }
-  }
 
-  croak "no container engine available (tried: @candidates)\n";
+    croak "no container engine available (tried: @candidates)\n";
 }
 
 sub _probe {
-  my ($class, $binary) = @_;
+    my ($class, $binary) = @_;
 
-  my ($output, $status) = _capture_argv($binary, '--version');
-  if ($status != 0 || !defined $output || !length $output) {
-    return;
-  }
-  chomp $output;
+    my ($output, $status) = _capture_argv($binary, '--version');
+    if ($status != 0 || !defined $output || !length $output) {
+        return;
+    }
+    chomp $output;
 
-  my $identity =
-      $output =~ /podman/imxs ? 'podman'
-    : $output =~ /docker/imxs ? 'docker'
-    :                           undef;
-  if (!$identity) {
-    return;
-  }
+    my $identity =
+          $output =~ /podman/imxs ? 'podman'
+        : $output =~ /docker/imxs ? 'docker'
+        :                           undef;
+    if (!$identity) {
+        return;
+    }
 
-  return $class->new(name => $identity, binary => $binary, version => $output);
+    return $class->new(name => $identity, binary => $binary, version => $output);
 }
 
 sub run_detached {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $name    = $args{name}  || croak "container name is required\n";
-  my $image   = $args{image} || croak "image is required\n";
-  my @command = ref $args{command} eq 'ARRAY'         ? @{$args{command}}         : ();
-  my @cap_add = ref $args{cap_add} eq 'ARRAY'         ? @{$args{cap_add}}         : ();
-  my @aliases = ref $args{network_aliases} eq 'ARRAY' ? @{$args{network_aliases}} : ();
+    my $name    = $args{name}  || croak "container name is required\n";
+    my $image   = $args{image} || croak "image is required\n";
+    my @command = ref $args{command} eq 'ARRAY'         ? @{$args{command}}         : ();
+    my @cap_add = ref $args{cap_add} eq 'ARRAY'         ? @{$args{cap_add}}         : ();
+    my @aliases = ref $args{network_aliases} eq 'ARRAY' ? @{$args{network_aliases}} : ();
 
-  my ($output, $status) = _capture_argv(
-    $self->binary, 'run', '-d', '--name', $name,
-    defined $args{network} ? ('--network', $args{network}) : (),
-    (map { ('--network-alias', $_) } @aliases),
-    (map { ('--cap-add',       $_) } @cap_add),
-    $image, @command,
-  );
-  if ($status != 0 || !defined $output || !length $output) {
-    croak $self->name . " could not start container $name from $image\n";
-  }
-  chomp $output;
-  my ($id) = split /\n/mxs, $output;
+    my ($output, $status) = _capture_argv(
+        $self->binary, 'run', '-d', '--name', $name,
+        defined $args{network} ? ('--network', $args{network}) : (),
+        (map { ('--network-alias', $_) } @aliases),
+        (map { ('--cap-add',       $_) } @cap_add),
+        $image, @command,
+    );
+    if ($status != 0 || !defined $output || !length $output) {
+        croak $self->name . " could not start container $name from $image\n";
+    }
+    chomp $output;
+    my ($id) = split /\n/mxs, $output;
 
-  return $id;
+    return $id;
 }
 
 sub build_image {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  my $tag     = $args{tag}     || croak "image tag is required\n";
-  my $context = $args{context} || croak "image build context is required\n";
+    my $tag     = $args{tag}     || croak "image tag is required\n";
+    my $context = $args{context} || croak "image build context is required\n";
 
-  my (undef, $status) = _capture_argv($self->binary, 'build', '-t', $tag, $context);
-  if ($status != 0) {
-    croak $self->name . " could not build image $tag from $context\n";
-  }
+    my (undef, $status) = _capture_argv($self->binary, 'build', '-t', $tag, $context);
+    if ($status != 0) {
+        croak $self->name . " could not build image $tag from $context\n";
+    }
 
-  return 1;
+    return 1;
 }
 
 sub exec_capture {
-  my ($self, $container, $command) = @_;
+    my ($self, $container, $command) = @_;
 
-  return _capture_argv($self->binary, 'exec', $container, '/bin/sh', '-c', $command);
+    return _capture_argv($self->binary, 'exec', $container, '/bin/sh', '-c', $command);
 }
 
 sub copy_to {
-  my ($self, $container, $local_path, $remote_path) = @_;
+    my ($self, $container, $local_path, $remote_path) = @_;
 
-  my (undef, $status) = _capture_argv($self->binary, 'cp', $local_path, "$container:$remote_path");
-  if ($status != 0) {
-    croak $self->name . " could not copy into $container:$remote_path\n";
-  }
+    my (undef, $status) = _capture_argv($self->binary, 'cp', $local_path, "$container:$remote_path");
+    if ($status != 0) {
+        croak $self->name . " could not copy into $container:$remote_path\n";
+    }
 
-  return 1;
+    return 1;
 }
 
 sub remove {
-  my ($self, $container) = @_;
+    my ($self, $container) = @_;
 
-  my (undef, $status) = _capture_argv($self->binary, 'rm', '-f', $container);
+    my (undef, $status) = _capture_argv($self->binary, 'rm', '-f', $container);
 
-  return $status == 0 ? 1 : 0;
+    return $status == 0 ? 1 : 0;
 }
 
 sub network_create {
-  my ($self, $name) = @_;
+    my ($self, $name) = @_;
 
-  my (undef, $status) = _capture_argv($self->binary, 'network', 'create', $name);
-  if ($status != 0) {
-    croak $self->name . " could not create network $name\n";
-  }
+    my (undef, $status) = _capture_argv($self->binary, 'network', 'create', $name);
+    if ($status != 0) {
+        croak $self->name . " could not create network $name\n";
+    }
 
-  return 1;
+    return 1;
 }
 
 sub network_remove {
-  my ($self, $name) = @_;
+    my ($self, $name) = @_;
 
-  my (undef, $status) = _capture_argv($self->binary, 'network', 'rm', $name);
+    my (undef, $status) = _capture_argv($self->binary, 'network', 'rm', $name);
 
-  return $status == 0 ? 1 : 0;
+    return $status == 0 ? 1 : 0;
 }
 
 sub network_disconnect {
-  my ($self, $network, $container) = @_;
+    my ($self, $network, $container) = @_;
 
-  my (undef, $status) = _capture_argv($self->binary, 'network', 'disconnect', $network, $container);
-  if ($status != 0) {
-    croak $self->name . " could not disconnect $container from $network\n";
-  }
+    my (undef, $status) = _capture_argv($self->binary, 'network', 'disconnect', $network, $container);
+    if ($status != 0) {
+        croak $self->name . " could not disconnect $container from $network\n";
+    }
 
-  return 1;
+    return 1;
 }
 
 sub network_connect {
-  my ($self, $network, $container) = @_;
+    my ($self, $network, $container) = @_;
 
-  my (undef, $status) = _capture_argv($self->binary, 'network', 'connect', $network, $container);
-  if ($status != 0) {
-    croak $self->name . " could not connect $container to $network\n";
-  }
+    my (undef, $status) = _capture_argv($self->binary, 'network', 'connect', $network, $container);
+    if ($status != 0) {
+        croak $self->name . " could not connect $container to $network\n";
+    }
 
-  return 1;
+    return 1;
 }
 
 sub _capture_argv {
-  my (@argv) = @_;
-  my $result = Overnet::Core::Process->run(argv => \@argv, stderr => 'discard');
-  return ($result->{stdout}, $result->{status} || ($result->{error} ? -1 : 0));
+    my (@argv) = @_;
+    my $result = Overnet::Core::Process->run(argv => \@argv, stderr => 'discard');
+    return ($result->{stdout}, $result->{status} || ($result->{error} ? -1 : 0));
 }
 
 1;

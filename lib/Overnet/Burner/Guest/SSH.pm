@@ -19,74 +19,74 @@ has key     => (is => 'ro');
 no Moo;
 
 sub transport {
-  return 'ssh';
+    return 'ssh';
 }
 
 sub _capture {
-  my ($self, $command) = @_;
-  my $result =
-    Overnet::Core::Process->run(argv => [$self->_ssh_binary, $self->_ssh_options, $self->_target, $command],);
-  croak 'guest ' . $self->name . " could not run ssh: $result->{error}\n"
-    if !defined $result->{status};
-  return ($result->{stdout}, $result->{status} || ($result->{error} ? -1 : 0));
+    my ($self, $command) = @_;
+    my $result =
+        Overnet::Core::Process->run(argv => [$self->_ssh_binary, $self->_ssh_options, $self->_target, $command],);
+    croak 'guest ' . $self->name . " could not run ssh: $result->{error}\n"
+        if !defined $result->{status};
+    return ($result->{stdout}, $result->{status} || ($result->{error} ? -1 : 0));
 }
 
 sub _push_file {
-  my ($self, $local_path, $remote_path) = @_;
+    my ($self, $local_path, $remote_path) = @_;
 
-  my $result = Overnet::Core::Process->run(
-    argv   => [$self->_scp_binary, $self->_scp_options, $local_path, $self->_target . ":$remote_path"],
-    stdout => 'inherit',
-  );
-  if ($result->{error} || $result->{status} != 0) {
-    croak 'guest ' . $self->name . " could not write $remote_path\n";
-  }
+    my $result = Overnet::Core::Process->run(
+        argv   => [$self->_scp_binary, $self->_scp_options, $local_path, $self->_target . ":$remote_path"],
+        stdout => 'inherit',
+    );
+    if ($result->{error} || $result->{status} != 0) {
+        croak 'guest ' . $self->name . " could not write $remote_path\n";
+    }
 
-  return 1;
+    return 1;
 }
 
 sub _target {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  return defined $self->user ? $self->user . q{@} . $self->address : $self->address;
+    return defined $self->user ? $self->user . q{@} . $self->address : $self->address;
 }
 
 sub _ssh_binary {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  return $ENV{OVERNET_BURNER_SSH} || 'ssh';
+    return $ENV{OVERNET_BURNER_SSH} || 'ssh';
 }
 
 sub _scp_binary {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  return $ENV{OVERNET_BURNER_SCP} || 'scp';
+    return $ENV{OVERNET_BURNER_SCP} || 'scp';
 }
 
 sub _transport_options {
-  return qw(-o StrictHostKeyChecking=accept-new);
+    return qw(-o StrictHostKeyChecking=accept-new);
 }
 
 sub _ssh_options {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  return (
-    qw(-o BatchMode=yes),
-    $self->_transport_options,
-    defined $self->port ? (q{-p}, $self->port) : (),
-    defined $self->key  ? (q{-i}, $self->key)  : (),
-  );
+    return (
+        qw(-o BatchMode=yes),
+        $self->_transport_options,
+        defined $self->port ? (q{-p}, $self->port) : (),
+        defined $self->key  ? (q{-i}, $self->key)  : (),
+    );
 }
 
 sub _scp_options {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  return (
-    qw(-o BatchMode=yes),
-    $self->_transport_options,
-    defined $self->port ? (q{-P}, $self->port) : (),
-    defined $self->key  ? (q{-i}, $self->key)  : (),
-  );
+    return (
+        qw(-o BatchMode=yes),
+        $self->_transport_options,
+        defined $self->port ? (q{-P}, $self->port) : (),
+        defined $self->key  ? (q{-i}, $self->key)  : (),
+    );
 }
 
 1;

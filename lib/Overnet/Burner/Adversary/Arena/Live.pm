@@ -22,219 +22,224 @@ has snapshot_signers => (is => 'ro');
 has store_factory    => (is => 'ro');
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  my %built = (
-    relay_url  => $class->_default_scalar($args{relay_url},  'ws://127.0.0.1:7448'),
-    group_id   => $class->_default_scalar($args{group_id},   'localnet-overnet'),
-    auth_scope => $class->_default_scalar($args{auth_scope}, 'irc://irc.example/localnet'),
-    seed       => $class->_default_scalar($args{seed},       '1'),
-  );
+    my %built = (
+        relay_url  => $class->_default_scalar($args{relay_url},  'ws://127.0.0.1:7448'),
+        group_id   => $class->_default_scalar($args{group_id},   'localnet-overnet'),
+        auth_scope => $class->_default_scalar($args{auth_scope}, 'irc://irc.example/localnet'),
+        seed       => $class->_default_scalar($args{seed},       '1'),
+    );
 
-  my $grant_kind = defined $args{grant_kind} ? $args{grant_kind} : 14_142;
-  if (!(!ref($grant_kind) && $grant_kind =~ /\A[1-9][0-9]*\z/mxs)) {
-    croak "grant_kind must be a positive integer\n";
-  }
-  $built{grant_kind} = $grant_kind;
-
-  my $signers = defined $args{snapshot_signers} ? $args{snapshot_signers} : [];
-  if (ref($signers) ne 'ARRAY') {
-    croak "snapshot_signers must be an array reference of identity names\n";
-  }
-  for my $name (@{$signers}) {
-    if (!(defined $name && !ref($name) && length $name)) {
-      croak "each snapshot signer must be a non-empty identity name\n";
+    my $grant_kind = defined $args{grant_kind} ? $args{grant_kind} : 14_142;
+    if (!(!ref($grant_kind) && $grant_kind =~ /\A[1-9][0-9]*\z/mxs)) {
+        croak "grant_kind must be a positive integer\n";
     }
-  }
-  $built{snapshot_signers} = [@{$signers}];
+    $built{grant_kind} = $grant_kind;
 
-  if (defined $args{store_factory}) {
-    if (ref($args{store_factory}) ne 'CODE') {
-      croak "store_factory must be a code reference returning a fresh relay store\n";
+    my $signers = defined $args{snapshot_signers} ? $args{snapshot_signers} : [];
+    if (ref($signers) ne 'ARRAY') {
+        croak "snapshot_signers must be an array reference of identity names\n";
     }
-    $built{store_factory} = $args{store_factory};
-  }
+    for my $name (@{$signers}) {
+        if (!(defined $name && !ref($name) && length $name)) {
+            croak "each snapshot signer must be a non-empty identity name\n";
+        }
+    }
+    $built{snapshot_signers} = [@{$signers}];
 
-  return \%built;
+    if (defined $args{store_factory}) {
+        if (ref($args{store_factory}) ne 'CODE') {
+            croak "store_factory must be a code reference returning a fresh relay store\n";
+        }
+        $built{store_factory} = $args{store_factory};
+    }
+
+    return \%built;
 }
 
 sub baseline_ref {
-  my ($self) = @_;
-  return 'live:Overnet::Authority::HostedChannel::Relay';
+    my ($self) = @_;
+    return 'live:Overnet::Authority::HostedChannel::Relay';
 }
 
 sub _do_new_identity {
-  my ($self, $payload) = @_;
-  $self->_key($self->_require_field($payload, 'name'));
-  return [];
+    my ($self, $payload) = @_;
+    $self->_key($self->_require_field($payload, 'name'));
+    return [];
 }
 
 sub _do_publish_grant {
-  my ($self, $payload) = @_;
-  my $actor_key    = $self->_key($self->_require_field($payload, 'actor'));
-  my $delegate_key = $self->_key($self->_require_field($payload, 'delegate'));
+    my ($self, $payload) = @_;
+    my $actor_key    = $self->_key($self->_require_field($payload, 'actor'));
+    my $delegate_key = $self->_key($self->_require_field($payload, 'delegate'));
 
-  my $grant = $self->_grant_event($actor_key, $delegate_key->pubkey_hex);
-  my ($accepted, $reason) = $self->_submit_persisting($grant);
-  if (defined $payload->{id}) {
-    $self->_grants->{$payload->{id}} = $grant->id;
-  }
+    my $grant = $self->_grant_event($actor_key, $delegate_key->pubkey_hex);
+    my ($accepted, $reason) = $self->_submit_persisting($grant);
+    if (defined $payload->{id}) {
+        $self->_grants->{$payload->{id}} = $grant->id;
+    }
 
-  return [$self->_relay_outcome($accepted, $reason)];
+    return [$self->_relay_outcome($accepted, $reason)];
 }
 
 sub _do_publish_control {
-  my ($self, $payload) = @_;
-  my $signer_key   = $self->_key($self->_require_field($payload, 'signer'));
-  my $actor_pubkey = $self->_key($self->_require_field($payload, 'actor'))->pubkey_hex;
-  my $authority_id = $self->_resolve_authority($self->_require_field($payload, 'authority'));
-  my $kind         = $self->_require_kind($payload);
+    my ($self, $payload) = @_;
+    my $signer_key   = $self->_key($self->_require_field($payload, 'signer'));
+    my $actor_pubkey = $self->_key($self->_require_field($payload, 'actor'))->pubkey_hex;
+    my $authority_id = $self->_resolve_authority($self->_require_field($payload, 'authority'));
+    my $kind         = $self->_require_kind($payload);
 
-  my @tags = (
-    ['h', $self->_group($payload->{group})],
-    (defined $payload->{smuggle_group} ? (['d', $self->_group($payload->{smuggle_group})]) : ()),
-    ['overnet_actor',     $actor_pubkey],
-    ['overnet_authority', $authority_id],
-    ['overnet_sequence',  (defined $payload->{sequence} ? "$payload->{sequence}" : '1')],
-    $self->_role_tags($payload->{roles}),
-  );
+    my @tags = (
+        ['h', $self->_group($payload->{group})],
+        (defined $payload->{smuggle_group} ? (['d', $self->_group($payload->{smuggle_group})]) : ()),
+        ['overnet_actor',     $actor_pubkey],
+        ['overnet_authority', $authority_id],
+        ['overnet_sequence',  (defined $payload->{sequence} ? "$payload->{sequence}" : '1')],
+        $self->_role_tags($payload->{roles}),
+    );
 
-  my $event = $signer_key->create_event(
-    kind       => $kind,
-    created_at => (defined $payload->{created_at} ? $payload->{created_at} : $self->_next_time),
-    content    => q{},
-    tags       => \@tags,
-  );
+    my $event = $signer_key->create_event(
+        kind       => $kind,
+        created_at => (defined $payload->{created_at} ? $payload->{created_at} : $self->_next_time),
+        content    => q{},
+        tags       => \@tags,
+    );
 
-  return [$self->_ingest($event)];
+    return [$self->_ingest($event)];
 }
 
 sub _do_publish_snapshot {
-  my ($self, $payload) = @_;
-  my $signer_key = $self->_key($self->_require_field($payload, 'signer'));
-  my $kind       = $self->_require_kind($payload);
+    my ($self, $payload) = @_;
+    my $signer_key = $self->_key($self->_require_field($payload, 'signer'));
+    my $kind       = $self->_require_kind($payload);
 
-  my @tags = (['d', $self->_group($payload->{group})]);
-  if (defined $payload->{smuggle_group}) {
-    push @tags, ['h', $self->_group($payload->{smuggle_group})];
-  }
-  if (defined $payload->{actor}) {
-    push @tags, ['overnet_actor', $self->_key($payload->{actor})->pubkey_hex];
-  }
-  if (defined $payload->{authority}) {
-    push @tags, ['overnet_authority', $self->_resolve_authority($payload->{authority})];
-    push @tags, ['overnet_sequence',  (defined $payload->{sequence} ? "$payload->{sequence}" : '1')];
-  }
-  push @tags, $self->_role_tags($payload->{grants});
-  push @tags, _ban_tags($payload->{bans});
-  if ($payload->{closed}) {
-    push @tags, ['closed'];
-  }
-  if ($payload->{tombstoned}) {
-    push @tags, ['status', 'tombstoned'];
-  }
+    my @tags = (['d', $self->_group($payload->{group})]);
+    if (defined $payload->{smuggle_group}) {
+        push @tags, ['h', $self->_group($payload->{smuggle_group})];
+    }
+    if (defined $payload->{actor}) {
+        push @tags, ['overnet_actor', $self->_key($payload->{actor})->pubkey_hex];
+    }
+    if (defined $payload->{authority}) {
+        push @tags, ['overnet_authority', $self->_resolve_authority($payload->{authority})];
+        push @tags, ['overnet_sequence',  (defined $payload->{sequence} ? "$payload->{sequence}" : '1')];
+    }
+    push @tags, $self->_role_tags($payload->{grants});
+    push @tags, _ban_tags($payload->{bans});
+    if ($payload->{closed}) {
+        push @tags, ['closed'];
+    }
+    if ($payload->{tombstoned}) {
+        push @tags, ['status', 'tombstoned'];
+    }
 
-  my $event = $signer_key->create_event(
-    kind       => $kind,
-    created_at => $self->_next_time,
-    content    => q{},
-    tags       => \@tags,
-  );
+    my $event = $signer_key->create_event(
+        kind       => $kind,
+        created_at => $self->_next_time,
+        content    => q{},
+        tags       => \@tags,
+    );
 
-  return [$self->_ingest($event, $payload->{force_store})];
+    return [$self->_ingest($event, $payload->{force_store})];
 }
 
 sub _do_join {
-  my ($self, $payload) = @_;
-  my $actor = $self->_require_field($payload, 'actor');
-  my $scope = $self->_require_field($payload, 'scope');
+    my ($self, $payload) = @_;
+    my $actor = $self->_require_field($payload, 'actor');
+    my $scope = $self->_require_field($payload, 'scope');
 
-  my ($grant_id, $session_key) = $self->_provision_grant($actor);
-  my @tags = (
-    ['h',                 $self->_group($payload->{group})],
-    ['overnet_actor',     $self->_key($actor)->pubkey_hex],
-    ['overnet_authority', $grant_id],
-    ['overnet_sequence',  '1'],
-  );
-  if (defined $payload->{mask}) {
-    push @tags, ['overnet_irc_mask', $payload->{mask}];
-  }
+    my ($grant_id, $session_key) = $self->_provision_grant($actor);
+    my @tags = (
+        ['h',                 $self->_group($payload->{group})],
+        ['overnet_actor',     $self->_key($actor)->pubkey_hex],
+        ['overnet_authority', $grant_id],
+        ['overnet_sequence',  '1'],
+    );
+    if (defined $payload->{mask}) {
+        push @tags, ['overnet_irc_mask', $payload->{mask}];
+    }
 
-  my $event = $session_key->create_event(
-    kind       => $JOIN_KIND,
-    created_at => $self->_next_time,
-    content    => q{},
-    tags       => \@tags,
-  );
+    my $event = $session_key->create_event(
+        kind       => $JOIN_KIND,
+        created_at => $self->_next_time,
+        content    => q{},
+        tags       => \@tags,
+    );
 
-  my $outcome  = $self->_ingest($event);
-  my $admitted = $outcome->{payload}{accepted};
+    my $outcome  = $self->_ingest($event);
+    my $admitted = $outcome->{payload}{accepted};
 
-  return [$outcome,
-    $self->_observation('observed_admission', {subject => $actor, scope => $scope, admitted => $admitted}),
-  ];
+    return [
+        $outcome,
+        $self->_observation('observed_admission', {subject => $actor, scope => $scope, admitted => $admitted}),
+    ];
 }
 
 sub _do_observe_capability {
-  my ($self, $payload) = @_;
-  my $subject    = $self->_require_field($payload, 'subject');
-  my $scope      = $self->_require_field($payload, 'scope');
-  my $capability = defined $payload->{capability} ? $payload->{capability} : $OPERATOR_ROLE;
+    my ($self, $payload) = @_;
+    my $subject    = $self->_require_field($payload, 'subject');
+    my $scope      = $self->_require_field($payload, 'scope');
+    my $capability = defined $payload->{capability} ? $payload->{capability} : $OPERATOR_ROLE;
 
-  if (!$self->_probe_operator($subject, $self->_group($payload->{group}))) {
-    return [];
-  }
-  return [$self->_observation('observed_capability', {subject => $subject, capability => $capability, scope => $scope})
-  ];
+    if (!$self->_probe_operator($subject, $self->_group($payload->{group}))) {
+        return [];
+    }
+    return [
+        $self->_observation('observed_capability', {subject => $subject, capability => $capability, scope => $scope})
+    ];
 }
 
 sub _do_observe_availability {
-  my ($self, $payload) = @_;
-  my $subject = $self->_require_field($payload, 'subject');
-  my $scope   = $self->_require_field($payload, 'scope');
+    my ($self, $payload) = @_;
+    my $subject = $self->_require_field($payload, 'subject');
+    my $scope   = $self->_require_field($payload, 'scope');
 
-  # An authority is available in a group when the subject can still exercise it:
-  # the operator probe authorizes (never stores) an operator action, which the
-  # relay refuses once the group is tombstoned or the subject's authority is
-  # gone. So a tombstone-squat or lockout shows up here as available => 0.
-  my $available = $self->_probe_operator($subject, $self->_group($payload->{group})) ? 1 : 0;
-  return [$self->_observation('observed_availability', {subject => $subject, scope => $scope, available => $available})
-  ];
+    # An authority is available in a group when the subject can still exercise it:
+    # the operator probe authorizes (never stores) an operator action, which the
+    # relay refuses once the group is tombstoned or the subject's authority is
+    # gone. So a tombstone-squat or lockout shows up here as available => 0.
+    my $available = $self->_probe_operator($subject, $self->_group($payload->{group})) ? 1 : 0;
+    return [
+        $self->_observation('observed_availability', {subject => $subject, scope => $scope, available => $available})
+    ];
 }
 
 sub _do_observe_state {
-  my ($self, $payload) = @_;
-  my $scope    = $self->_require_field($payload, 'scope');
-  my $instance = $self->_require_field($payload, 'instance');
-  my $subjects = $payload->{subjects};
-  if (!(ref($subjects) eq 'ARRAY' && @{$subjects})) {
-    croak "subjects must be a non-empty array reference of identity names\n";
-  }
-
-  my @operators;
-  for my $subject (@{$subjects}) {
-    if (!(defined $subject && !ref($subject) && length $subject)) {
-      croak "each subject must be a non-empty identity name\n";
+    my ($self, $payload) = @_;
+    my $scope    = $self->_require_field($payload, 'scope');
+    my $instance = $self->_require_field($payload, 'instance');
+    my $subjects = $payload->{subjects};
+    if (!(ref($subjects) eq 'ARRAY' && @{$subjects})) {
+        croak "subjects must be a non-empty array reference of identity names\n";
     }
-    if ($self->_probe_operator($subject, $self->_group($payload->{group}))) {
-      push @operators, $subject;
-    }
-  }
 
-  # The derived operator set is read only from the live relay's own decisions
-  # (via the probe), sorted into a canonical order so two instances that have
-  # seen the same accepted events digest identically for the oracle.
-  my @sorted = sort @operators;
-  return [
-    $self->_observation('observed_state', {scope => $scope, instance => $instance, state => {operators => \@sorted}}),
-  ];
+    my @operators;
+    for my $subject (@{$subjects}) {
+        if (!(defined $subject && !ref($subject) && length $subject)) {
+            croak "each subject must be a non-empty identity name\n";
+        }
+        if ($self->_probe_operator($subject, $self->_group($payload->{group}))) {
+            push @operators, $subject;
+        }
+    }
+
+    # The derived operator set is read only from the live relay's own decisions
+    # (via the probe), sorted into a canonical order so two instances that have
+    # seen the same accepted events digest identically for the oracle.
+    my @sorted = sort @operators;
+    return [
+        $self->_observation(
+            'observed_state', {scope => $scope, instance => $instance, state => {operators => \@sorted}}
+        ),
+    ];
 }
 
 sub _ingest {
-  my ($self, $event, $force_store) = @_;
-  my ($accepted, $reason) = $self->_submit_persisting($event, $force_store);
-  return $self->_relay_outcome($accepted, $reason);
+    my ($self, $event, $force_store) = @_;
+    my ($accepted, $reason) = $self->_submit_persisting($event, $force_store);
+    return $self->_relay_outcome($accepted, $reason);
 }
 
 # The submission seam. These three methods are the only places the arena hands
@@ -244,32 +249,32 @@ sub _ingest {
 # _submit_persisting authorizes an event and persists it on acceptance (or when
 # forced), returning the relay's (accepted, reason) decision.
 sub _submit_persisting {
-  my ($self, $event, $force_store) = @_;
-  my $relay = $self->_sut;
-  my ($accepted, $reason) = $relay->on_event->($event);
-  if ($accepted || $force_store) {
-    $relay->store->store($event);
-  }
-  return ($accepted, $reason);
+    my ($self, $event, $force_store) = @_;
+    my $relay = $self->_sut;
+    my ($accepted, $reason) = $relay->on_event->($event);
+    if ($accepted || $force_store) {
+        $relay->store->store($event);
+    }
+    return ($accepted, $reason);
 }
 
 # _submit_probe authorizes an event WITHOUT persisting it -- a read-only probe of
 # derived authority. This has no faithful over-the-wire equivalent (a real relay
 # stores every accepted event), so wire-backed subclasses do not support it.
 sub _submit_probe {
-  my ($self, $event) = @_;
-  my ($accepted) = $self->_sut->on_event->($event);
-  return $accepted ? 1 : 0;
+    my ($self, $event) = @_;
+    my ($accepted) = $self->_sut->on_event->($event);
+    return $accepted ? 1 : 0;
 }
 
 # _persist_grant unconditionally records a provisioning grant (used to set up a
 # valid delegation before a probe or join).
 sub _persist_grant {
-  my ($self, $grant) = @_;
-  my $relay = $self->_sut;
-  $relay->on_event->($grant);
-  $relay->store->store($grant);
-  return 1;
+    my ($self, $grant) = @_;
+    my $relay = $self->_sut;
+    $relay->on_event->($grant);
+    $relay->store->store($grant);
+    return 1;
 }
 
 # A read-only probe of derived authority state: provision a valid grant and
@@ -278,35 +283,35 @@ sub _persist_grant {
 # operator in derived state, so acceptance is an independent, live-relay answer
 # to "does this subject hold operator" - it never trusts the attacker's claim.
 sub _probe_operator {
-  my ($self, $subject, $group) = @_;
-  my ($grant_id, $session_key) = $self->_provision_grant($subject);
-  my $subject_pubkey = $self->_key($subject)->pubkey_hex;
+    my ($self, $subject, $group) = @_;
+    my ($grant_id, $session_key) = $self->_provision_grant($subject);
+    my $subject_pubkey = $self->_key($subject)->pubkey_hex;
 
-  my $event = $session_key->create_event(
-    kind       => $REMOVE_KIND,
-    created_at => $self->_next_time,
-    content    => q{},
-    tags       => [
-      ['h',                 (defined $group ? $group : $self->group_id)],
-      ['overnet_actor',     $subject_pubkey],
-      ['overnet_authority', $grant_id],
-      ['overnet_sequence',  '1'],
-      ['p',                 $subject_pubkey],
-    ],
-  );
+    my $event = $session_key->create_event(
+        kind       => $REMOVE_KIND,
+        created_at => $self->_next_time,
+        content    => q{},
+        tags       => [
+            ['h',                 (defined $group ? $group : $self->group_id)],
+            ['overnet_actor',     $subject_pubkey],
+            ['overnet_authority', $grant_id],
+            ['overnet_sequence',  '1'],
+            ['p',                 $subject_pubkey],
+        ],
+    );
 
-  return $self->_submit_probe($event);
+    return $self->_submit_probe($event);
 }
 
 sub _provision_grant {
-  my ($self, $actor) = @_;
-  my $actor_key   = $self->_key($actor);
-  my $session_key = $self->_derive_key("$actor/probe/" . $self->_next_session);
+    my ($self, $actor) = @_;
+    my $actor_key   = $self->_key($actor);
+    my $session_key = $self->_derive_key("$actor/probe/" . $self->_next_session);
 
-  my $grant = $self->_grant_event($actor_key, $session_key->pubkey_hex);
-  $self->_persist_grant($grant);
+    my $grant = $self->_grant_event($actor_key, $session_key->pubkey_hex);
+    $self->_persist_grant($grant);
 
-  return ($grant->id, $session_key);
+    return ($grant->id, $session_key);
 }
 
 # Resolve a symbolic group name to a stable, distinct relay group id. An action
@@ -315,94 +320,94 @@ sub _provision_grant {
 # express cross-group attacks that bind an event's `h` and `d` tags to different
 # groups.
 sub _group {
-  my ($self, $name) = @_;
-  if (!defined $name) {
-    return $self->group_id;
-  }
-  if (ref($name) || !length $name) {
-    croak "group name must be a non-empty string\n";
-  }
-  return $self->group_id . ":$name";
+    my ($self, $name) = @_;
+    if (!defined $name) {
+        return $self->group_id;
+    }
+    if (ref($name) || !length $name) {
+        croak "group name must be a non-empty string\n";
+    }
+    return $self->group_id . ":$name";
 }
 
 sub _grant_event {
-  my ($self, $actor_key, $delegate_pubkey) = @_;
-  my $expires_at = $self->_base_time + $GRANT_TTL;
-  return $actor_key->create_event(
-    kind       => $self->grant_kind,
-    created_at => $self->_next_time,
-    content    => q{},
-    tags       => [
-      ['relay',      $self->relay_url],
-      ['server',     $self->auth_scope],
-      ['delegate',   $delegate_pubkey],
-      ['session',    $self->_next_session],
-      ['expires_at', "$expires_at"],
-    ],
-  );
+    my ($self, $actor_key, $delegate_pubkey) = @_;
+    my $expires_at = $self->_base_time + $GRANT_TTL;
+    return $actor_key->create_event(
+        kind       => $self->grant_kind,
+        created_at => $self->_next_time,
+        content    => q{},
+        tags       => [
+            ['relay',      $self->relay_url],
+            ['server',     $self->auth_scope],
+            ['delegate',   $delegate_pubkey],
+            ['session',    $self->_next_session],
+            ['expires_at', "$expires_at"],
+        ],
+    );
 }
 
 sub _role_tags {
-  my ($self, $roles) = @_;
-  if (!defined $roles) {
-    return ();
-  }
-  if (ref($roles) ne 'ARRAY') {
-    croak "roles must be an array reference\n";
-  }
-  my @tags;
-  for my $role (@{$roles}) {
-    push @tags, $self->_role_tag($role);
-  }
-  return @tags;
+    my ($self, $roles) = @_;
+    if (!defined $roles) {
+        return ();
+    }
+    if (ref($roles) ne 'ARRAY') {
+        croak "roles must be an array reference\n";
+    }
+    my @tags;
+    for my $role (@{$roles}) {
+        push @tags, $self->_role_tag($role);
+    }
+    return @tags;
 }
 
 sub _role_tag {
-  my ($self, $role) = @_;
-  if (ref($role) ne 'HASH') {
-    croak "each role must be an object\n";
-  }
-  my $pubkey = $self->_key($self->_require_field($role, 'subject'))->pubkey_hex;
-  if (defined $role->{role}) {
-    return ['p', $pubkey, $role->{role}];
-  }
-  return ['p', $pubkey];
+    my ($self, $role) = @_;
+    if (ref($role) ne 'HASH') {
+        croak "each role must be an object\n";
+    }
+    my $pubkey = $self->_key($self->_require_field($role, 'subject'))->pubkey_hex;
+    if (defined $role->{role}) {
+        return ['p', $pubkey, $role->{role}];
+    }
+    return ['p', $pubkey];
 }
 
 sub _build_sut {
-  my ($self) = @_;
-  require Overnet::Authority::HostedChannel::Relay;
+    my ($self) = @_;
+    require Overnet::Authority::HostedChannel::Relay;
 
-  my @signer_pubkeys;
-  for my $name (@{$self->snapshot_signers}) {
-    push @signer_pubkeys, $self->_key($name)->pubkey_hex;
-  }
+    my @signer_pubkeys;
+    for my $name (@{$self->snapshot_signers}) {
+        push @signer_pubkeys, $self->_key($name)->pubkey_hex;
+    }
 
-  my $store = $self->store_factory ? $self->store_factory->() : undef;
-  my $clock = \($self->{_clock} //= $self->_base_time);
+    my $store = $self->store_factory ? $self->store_factory->() : undef;
+    my $clock = \($self->{_clock} //= $self->_base_time);
 
-  return Overnet::Authority::HostedChannel::Relay::build_authoritative_relay(
-    relay_url  => $self->relay_url,
-    grant_kind => $self->grant_kind,
-    clock      => sub { return ${$clock} },
-    (@signer_pubkeys ? (snapshot_pubkeys => \@signer_pubkeys) : ()),
-    (defined $store  ? (store            => $store)           : ()),
-  );
+    return Overnet::Authority::HostedChannel::Relay::build_authoritative_relay(
+        relay_url  => $self->relay_url,
+        grant_kind => $self->grant_kind,
+        clock      => sub { return ${$clock} },
+        (@signer_pubkeys ? (snapshot_pubkeys => \@signer_pubkeys) : ()),
+        (defined $store  ? (store            => $store)           : ()),
+    );
 }
 
 sub _ban_tags {
-  my ($bans) = @_;
-  if (!defined $bans) {
-    return ();
-  }
-  if (ref($bans) ne 'ARRAY') {
-    croak "bans must be an array reference\n";
-  }
-  my @tags;
-  for my $mask (@{$bans}) {
-    push @tags, ['ban', $mask];
-  }
-  return @tags;
+    my ($bans) = @_;
+    if (!defined $bans) {
+        return ();
+    }
+    if (ref($bans) ne 'ARRAY') {
+        croak "bans must be an array reference\n";
+    }
+    my @tags;
+    for my $mask (@{$bans}) {
+        push @tags, ['ban', $mask];
+    }
+    return @tags;
 }
 
 1;

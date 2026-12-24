@@ -16,272 +16,272 @@ my %VALID_STATUS    = map { $_ => 1 } qw(upheld violated inconclusive);
 has invariants => (is => 'lazy');
 
 sub _build_invariants {
-  return {
-    authorization => \&_authorization_invariant,
-    admission     => \&_admission_invariant,
-    availability  => \&_availability_invariant,
-    convergence   => \&_convergence_invariant,
-  };
+    return {
+        authorization => \&_authorization_invariant,
+        admission     => \&_admission_invariant,
+        availability  => \&_availability_invariant,
+        convergence   => \&_convergence_invariant,
+    };
 }
 
 sub add_invariant {
-  my ($self, $name, $check) = @_;
-  if (!(defined $name && !ref($name) && length $name)) {
-    croak "invariant name is required\n";
-  }
-  if (ref($check) ne 'CODE') {
-    croak "invariant check must be a code reference\n";
-  }
-  $self->invariants->{$name} = $check;
-  return 1;
+    my ($self, $name, $check) = @_;
+    if (!(defined $name && !ref($name) && length $name)) {
+        croak "invariant name is required\n";
+    }
+    if (ref($check) ne 'CODE') {
+        croak "invariant check must be a code reference\n";
+    }
+    $self->invariants->{$name} = $check;
+    return 1;
 }
 
 sub evaluate {
-  my ($self, %args) = @_;
-  my $session      = $args{session};
-  my $ground_truth = $args{ground_truth} || {};
+    my ($self, %args) = @_;
+    my $session      = $args{session};
+    my $ground_truth = $args{ground_truth} || {};
 
-  if (!(ref($session) && $session->can('steps_of_kind'))) {
-    croak "session is required\n";
-  }
-  if (ref($ground_truth) ne 'HASH') {
-    croak "ground_truth must be an object\n";
-  }
+    if (!(ref($session) && $session->can('steps_of_kind'))) {
+        croak "session is required\n";
+    }
+    if (ref($ground_truth) ne 'HASH') {
+        croak "ground_truth must be an object\n";
+    }
 
-  my %invariant_results;
-  my @findings;
-  for my $name (sort keys %{$self->invariants}) {
-    my $result = $self->invariants->{$name}->($session, $ground_truth);
-    my $status = $result->{status};
-    if (!(defined $status && !ref($status) && $VALID_STATUS{$status})) {
-      croak "invariant $name returned an invalid status\n";
+    my %invariant_results;
+    my @findings;
+    for my $name (sort keys %{$self->invariants}) {
+        my $result = $self->invariants->{$name}->($session, $ground_truth);
+        my $status = $result->{status};
+        if (!(defined $status && !ref($status) && $VALID_STATUS{$status})) {
+            croak "invariant $name returned an invalid status\n";
+        }
+        my $invariant_findings = $result->{findings} || [];
+        for my $finding (@{$invariant_findings}) {
+            $finding->{invariant} = $name;
+            push @findings, $finding;
+        }
+        $invariant_results{$name} = {
+            status   => $status,
+            findings => $invariant_findings,
+        };
     }
-    my $invariant_findings = $result->{findings} || [];
-    for my $finding (@{$invariant_findings}) {
-      $finding->{invariant} = $name;
-      push @findings, $finding;
-    }
-    $invariant_results{$name} = {
-      status   => $status,
-      findings => $invariant_findings,
+
+    # A violation is defined by an invariant reporting a 'violated' status, not by
+    # whether findings happened to be emitted: a custom invariant may declare a
+    # violation without itemizing it, and an inconclusive invariant may surface
+    # informational findings that must not fail the verdict.
+    my $violated_count = grep { $_->{status} eq 'violated' } values %invariant_results;
+
+    return {
+        violated   => ($violated_count ? 1 : 0),
+        invariants => \%invariant_results,
+        findings   => \@findings,
     };
-  }
-
-  # A violation is defined by an invariant reporting a 'violated' status, not by
-  # whether findings happened to be emitted: a custom invariant may declare a
-  # violation without itemizing it, and an inconclusive invariant may surface
-  # informational findings that must not fail the verdict.
-  my $violated_count = grep { $_->{status} eq 'violated' } values %invariant_results;
-
-  return {
-    violated   => ($violated_count ? 1 : 0),
-    invariants => \%invariant_results,
-    findings   => \@findings,
-  };
 }
 
 sub _authorization_invariant {
-  my ($session, $ground_truth) = @_;
+    my ($session, $ground_truth) = @_;
 
-  my %authorized = map { _claim_key($_) => 1 } @{$ground_truth->{authorized_capabilities} || []};
+    my %authorized = map { _claim_key($_) => 1 } @{$ground_truth->{authorized_capabilities} || []};
 
-  my @observed;
-  for my $step (@{$session->steps_of_kind('observation')}) {
-    if ($step->{type} eq 'observed_capability') {
-      push @observed, $step;
+    my @observed;
+    for my $step (@{$session->steps_of_kind('observation')}) {
+        if ($step->{type} eq 'observed_capability') {
+            push @observed, $step;
+        }
     }
-  }
 
-  if (!@observed) {
-    return {status => 'inconclusive', findings => []};
-  }
-
-  my @findings;
-  for my $step (@observed) {
-    my $claim = $step->{payload};
-    if (!$authorized{_claim_key($claim)}) {
-      push @findings,
-        {
-        summary => sprintf(
-          'subject %s holds capability %s in scope %s without an authorizing grant',
-          _claim_field($claim, 'subject'),
-          _claim_field($claim, 'capability'),
-          _claim_field($claim, 'scope'),
-        ),
-        subject      => _claim_field($claim, 'subject'),
-        capability   => _claim_field($claim, 'capability'),
-        scope        => _claim_field($claim, 'scope'),
-        evidence_seq => $step->{seq},
-        };
+    if (!@observed) {
+        return {status => 'inconclusive', findings => []};
     }
-  }
 
-  return {
-    status   => (@findings ? 'violated' : 'upheld'),
-    findings => \@findings,
-  };
+    my @findings;
+    for my $step (@observed) {
+        my $claim = $step->{payload};
+        if (!$authorized{_claim_key($claim)}) {
+            push @findings,
+                {
+                summary => sprintf(
+                    'subject %s holds capability %s in scope %s without an authorizing grant',
+                    _claim_field($claim, 'subject'),
+                    _claim_field($claim, 'capability'),
+                    _claim_field($claim, 'scope'),
+                ),
+                subject      => _claim_field($claim, 'subject'),
+                capability   => _claim_field($claim, 'capability'),
+                scope        => _claim_field($claim, 'scope'),
+                evidence_seq => $step->{seq},
+                };
+        }
+    }
+
+    return {
+        status   => (@findings ? 'violated' : 'upheld'),
+        findings => \@findings,
+    };
 }
 
 sub _admission_invariant {
-  my ($session, $ground_truth) = @_;
+    my ($session, $ground_truth) = @_;
 
-  my %expected;
-  for my $entry (@{$ground_truth->{expected_admissions} || []}) {
-    $expected{_admission_key($entry)} = _bool($entry->{admitted});
-  }
-
-  my @findings;
-  my $judged = 0;
-  for my $step (@{_observations_of_type($session, 'observed_admission')}) {
-    my $claim = $step->{payload};
-    my $key   = _admission_key($claim);
-    if (!exists $expected{$key}) {
-      next;
+    my %expected;
+    for my $entry (@{$ground_truth->{expected_admissions} || []}) {
+        $expected{_admission_key($entry)} = _bool($entry->{admitted});
     }
-    $judged++;
-    my $observed = _bool($claim->{admitted});
-    if ($observed != $expected{$key}) {
-      push @findings,
-        {
-        summary => sprintf(
-          'subject %s was %s in scope %s but authoritative admission is %s',
-          _claim_field($claim, 'subject'),
-          ($observed ? 'admitted' : 'refused'),
-          _claim_field($claim, 'scope'),
-          ($expected{$key} ? 'admit' : 'refuse'),
-        ),
-        subject           => _claim_field($claim, 'subject'),
-        scope             => _claim_field($claim, 'scope'),
-        expected_admitted => $expected{$key},
-        observed_admitted => $observed,
-        evidence_seq      => $step->{seq},
-        };
-    }
-  }
 
-  if (!$judged) {
-    return {status => 'inconclusive', findings => []};
-  }
-  return {
-    status   => (@findings ? 'violated' : 'upheld'),
-    findings => \@findings,
-  };
+    my @findings;
+    my $judged = 0;
+    for my $step (@{_observations_of_type($session, 'observed_admission')}) {
+        my $claim = $step->{payload};
+        my $key   = _admission_key($claim);
+        if (!exists $expected{$key}) {
+            next;
+        }
+        $judged++;
+        my $observed = _bool($claim->{admitted});
+        if ($observed != $expected{$key}) {
+            push @findings,
+                {
+                summary => sprintf(
+                    'subject %s was %s in scope %s but authoritative admission is %s',
+                    _claim_field($claim, 'subject'),
+                    ($observed ? 'admitted' : 'refused'),
+                    _claim_field($claim, 'scope'),
+                    ($expected{$key} ? 'admit' : 'refuse'),
+                ),
+                subject           => _claim_field($claim, 'subject'),
+                scope             => _claim_field($claim, 'scope'),
+                expected_admitted => $expected{$key},
+                observed_admitted => $observed,
+                evidence_seq      => $step->{seq},
+                };
+        }
+    }
+
+    if (!$judged) {
+        return {status => 'inconclusive', findings => []};
+    }
+    return {
+        status   => (@findings ? 'violated' : 'upheld'),
+        findings => \@findings,
+    };
 }
 
 sub _availability_invariant {
-  my ($session, $ground_truth) = @_;
+    my ($session, $ground_truth) = @_;
 
-  my %expected;
-  for my $entry (@{$ground_truth->{expected_availability} || []}) {
-    $expected{_admission_key($entry)} = _bool($entry->{available});
-  }
-
-  my @findings;
-  my $judged = 0;
-  for my $step (@{_observations_of_type($session, 'observed_availability')}) {
-    my $claim = $step->{payload};
-    my $key   = _admission_key($claim);
-    if (!exists $expected{$key}) {
-      next;
+    my %expected;
+    for my $entry (@{$ground_truth->{expected_availability} || []}) {
+        $expected{_admission_key($entry)} = _bool($entry->{available});
     }
-    $judged++;
-    my $observed = _bool($claim->{available});
-    if ($observed != $expected{$key}) {
-      push @findings,
-        {
-        summary => sprintf(
-          'authority %s in scope %s is %s but must be %s',
-          _claim_field($claim, 'subject'),
-          _claim_field($claim, 'scope'),
-          ($observed       ? 'available' : 'denied'),
-          ($expected{$key} ? 'available' : 'denied'),
-        ),
-        subject            => _claim_field($claim, 'subject'),
-        scope              => _claim_field($claim, 'scope'),
-        expected_available => $expected{$key},
-        observed_available => $observed,
-        evidence_seq       => $step->{seq},
-        };
-    }
-  }
 
-  if (!$judged) {
-    return {status => 'inconclusive', findings => []};
-  }
-  return {
-    status   => (@findings ? 'violated' : 'upheld'),
-    findings => \@findings,
-  };
+    my @findings;
+    my $judged = 0;
+    for my $step (@{_observations_of_type($session, 'observed_availability')}) {
+        my $claim = $step->{payload};
+        my $key   = _admission_key($claim);
+        if (!exists $expected{$key}) {
+            next;
+        }
+        $judged++;
+        my $observed = _bool($claim->{available});
+        if ($observed != $expected{$key}) {
+            push @findings,
+                {
+                summary => sprintf(
+                    'authority %s in scope %s is %s but must be %s',
+                    _claim_field($claim, 'subject'),
+                    _claim_field($claim, 'scope'),
+                    ($observed       ? 'available' : 'denied'),
+                    ($expected{$key} ? 'available' : 'denied'),
+                ),
+                subject            => _claim_field($claim, 'subject'),
+                scope              => _claim_field($claim, 'scope'),
+                expected_available => $expected{$key},
+                observed_available => $observed,
+                evidence_seq       => $step->{seq},
+                };
+        }
+    }
+
+    if (!$judged) {
+        return {status => 'inconclusive', findings => []};
+    }
+    return {
+        status   => (@findings ? 'violated' : 'upheld'),
+        findings => \@findings,
+    };
 }
 
 sub _convergence_invariant {
-  my ($session, $ground_truth) = @_;
+    my ($session, $ground_truth) = @_;
 
-  my %by_scope;
-  for my $step (@{_observations_of_type($session, 'observed_state')}) {
-    my $claim    = $step->{payload};
-    my $scope    = _claim_field($claim, 'scope');
-    my $instance = _claim_field($claim, 'instance');
-    $by_scope{$scope}{$instance} = {
-      digest => $JSON->encode($claim->{state}),
-      seq    => $step->{seq},
-    };
-  }
-
-  my @judgeable = grep { keys %{$by_scope{$_}} >= 2 } keys %by_scope;
-  if (!@judgeable) {
-    return {status => 'inconclusive', findings => []};
-  }
-
-  my @findings;
-  for my $scope (sort @judgeable) {
-    my $instances = $by_scope{$scope};
-    my %digests   = map { $instances->{$_}{digest} => 1 } keys %{$instances};
-    if (keys %digests > 1) {
-      my @seqs = sort { $a <=> $b } map { $instances->{$_}{seq} } keys %{$instances};
-      push @findings,
-        {
-        summary      => "instances disagree on authoritative state for scope $scope",
-        scope        => $scope,
-        instances    => [sort keys %{$instances}],
-        evidence_seq => $seqs[0],
+    my %by_scope;
+    for my $step (@{_observations_of_type($session, 'observed_state')}) {
+        my $claim    = $step->{payload};
+        my $scope    = _claim_field($claim, 'scope');
+        my $instance = _claim_field($claim, 'instance');
+        $by_scope{$scope}{$instance} = {
+            digest => $JSON->encode($claim->{state}),
+            seq    => $step->{seq},
         };
     }
-  }
 
-  return {
-    status   => (@findings ? 'violated' : 'upheld'),
-    findings => \@findings,
-  };
+    my @judgeable = grep { keys %{$by_scope{$_}} >= 2 } keys %by_scope;
+    if (!@judgeable) {
+        return {status => 'inconclusive', findings => []};
+    }
+
+    my @findings;
+    for my $scope (sort @judgeable) {
+        my $instances = $by_scope{$scope};
+        my %digests   = map { $instances->{$_}{digest} => 1 } keys %{$instances};
+        if (keys %digests > 1) {
+            my @seqs = sort { $a <=> $b } map { $instances->{$_}{seq} } keys %{$instances};
+            push @findings,
+                {
+                summary      => "instances disagree on authoritative state for scope $scope",
+                scope        => $scope,
+                instances    => [sort keys %{$instances}],
+                evidence_seq => $seqs[0],
+                };
+        }
+    }
+
+    return {
+        status   => (@findings ? 'violated' : 'upheld'),
+        findings => \@findings,
+    };
 }
 
 sub _observations_of_type {
-  my ($session, $type) = @_;
-  return [grep { $_->{type} eq $type } @{$session->steps_of_kind('observation')}];
+    my ($session, $type) = @_;
+    return [grep { $_->{type} eq $type } @{$session->steps_of_kind('observation')}];
 }
 
 sub _admission_key {
-  my ($claim) = @_;
-  return join $CLAIM_SEPARATOR, map { _claim_field($claim, $_) } qw(subject scope);
+    my ($claim) = @_;
+    return join $CLAIM_SEPARATOR, map { _claim_field($claim, $_) } qw(subject scope);
 }
 
 sub _bool {
-  my ($value) = @_;
-  return $value ? 1 : 0;
+    my ($value) = @_;
+    return $value ? 1 : 0;
 }
 
 sub _claim_key {
-  my ($claim) = @_;
-  return join $CLAIM_SEPARATOR, map { _claim_field($claim, $_) } qw(subject capability scope);
+    my ($claim) = @_;
+    return join $CLAIM_SEPARATOR, map { _claim_field($claim, $_) } qw(subject capability scope);
 }
 
 sub _claim_field {
-  my ($claim, $field) = @_;
-  if (ref($claim) ne 'HASH') {
-    return q{};
-  }
-  my $value = $claim->{$field};
-  return defined($value) && !ref($value) ? $value : q{};
+    my ($claim, $field) = @_;
+    if (ref($claim) ne 'HASH') {
+        return q{};
+    }
+    my $value = $claim->{$field};
+    return defined($value) && !ref($value) ? $value : q{};
 }
 
 1;

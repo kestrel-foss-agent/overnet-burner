@@ -13,57 +13,57 @@ our $VERSION = '0.001';
 no Moo;
 
 sub expected_role {
-  return 'connection_flood';
+    return 'connection_flood';
 }
 
 sub abuse_operation {
-  return 'abusive_connect';
+    return 'abusive_connect';
 }
 
 sub default_rate {
-  return 20;
+    return 20;
 }
 
 sub wants_persistent_client {
-  return 0;
+    return 0;
 }
 
 sub perform_abuse {
-  my ($self, %args) = @_;
+    my ($self, %args) = @_;
 
-  # Each operation opens a fresh connection and holds it open, so the
-  # connections accumulate until the relay refuses one at its concurrent
-  # connection limit. The client connects synchronously and croaks on
-  # failure, so an eval captures the refusal.
-  my $started_at = time;
-  my $client     = Net::Nostr::Client->new;
-  my $connected  = eval {
-    $client->connect($args{relay_url});
-    1;
-  };
+    # Each operation opens a fresh connection and holds it open, so the
+    # connections accumulate until the relay refuses one at its concurrent
+    # connection limit. The client connects synchronously and croaks on
+    # failure, so an eval captures the refusal.
+    my $started_at = time;
+    my $client     = Net::Nostr::Client->new;
+    my $connected  = eval {
+        $client->connect($args{relay_url});
+        1;
+    };
 
-  my ($accepted, $message);
-  if ($connected && $client->is_connected) {
-    $accepted = 1;
-    $message  = q{};
-    push @{$self->{held_connections}}, $client;
-  } else {
-    $accepted = 0;
-    $message  = 'blocked: connection refused';
-  }
+    my ($accepted, $message);
+    if ($connected && $client->is_connected) {
+        $accepted = 1;
+        $message  = q{};
+        push @{$self->{held_connections}}, $client;
+    } else {
+        $accepted = 0;
+        $message  = 'blocked: connection refused';
+    }
 
-  return ($accepted, $message, $started_at, time);
+    return ($accepted, $message, $started_at, time);
 }
 
 sub teardown_abuse {
-  my ($self) = @_;
+    my ($self) = @_;
 
-  for my $client (@{$self->{held_connections} || []}) {
-    eval { $client->disconnect; 1 } or next;    # best-effort teardown
-  }
-  $self->{held_connections} = [];
+    for my $client (@{$self->{held_connections} || []}) {
+        eval { $client->disconnect; 1 } or next;    # best-effort teardown
+    }
+    $self->{held_connections} = [];
 
-  return 1;
+    return 1;
 }
 
 1;

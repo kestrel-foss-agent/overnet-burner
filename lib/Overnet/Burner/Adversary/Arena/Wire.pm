@@ -12,44 +12,44 @@ use Overnet::Burner::Adversary::WireRelay;
 our $VERSION = '0.001';
 
 around reset => sub {
-  my ($orig, $self, @args) = @_;
-  my $existing = $self->{_sut};
-  if ($existing && $existing->can('disconnect')) {
-    $existing->disconnect;
-  }
-  return $self->$orig(@args);
+    my ($orig, $self, @args) = @_;
+    my $existing = $self->{_sut};
+    if ($existing && $existing->can('disconnect')) {
+        $existing->disconnect;
+    }
+    return $self->$orig(@args);
 };
 
 sub baseline_ref {
-  my ($self) = @_;
-  return 'wire:' . $self->relay_url;
+    my ($self) = @_;
+    return 'wire:' . $self->relay_url;
 }
 
 sub _build_sut {
-  my ($self) = @_;
-  my $wire = Overnet::Burner::Adversary::WireRelay->new(relay_url => $self->relay_url);
-  $wire->connect;
-  return $wire;
+    my ($self) = @_;
+    my $wire = Overnet::Burner::Adversary::WireRelay->new(relay_url => $self->relay_url);
+    $wire->connect;
+    return $wire;
 }
 
 # A remote relay persists every accepted event itself, so force_store has no
 # wire equivalent and is ignored: the relay's OK is the authoritative decision.
 sub _submit_persisting {
-  my ($self, $event) = @_;
-  return $self->_sut->submit($event);
+    my ($self, $event) = @_;
+    return $self->_sut->submit($event);
 }
 
 sub _persist_grant {
-  my ($self, $grant) = @_;
-  $self->_sut->submit($grant);
-  return 1;
+    my ($self, $grant) = @_;
+    $self->_sut->submit($grant);
+    return 1;
 }
 
 sub _submit_probe {
-  my ($self) = @_;
-  croak "capability/availability/state probes are not supported over the wire "
-    . "(a real relay persists every accepted event); use the in-process Live "
-    . "arena for the availability and convergence invariants\n";
+    my ($self) = @_;
+    croak "capability/availability/state probes are not supported over the wire "
+        . "(a real relay persists every accepted event); use the in-process Live "
+        . "arena for the availability and convergence invariants\n";
 }
 
 1;

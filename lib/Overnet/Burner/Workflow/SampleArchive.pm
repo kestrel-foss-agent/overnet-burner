@@ -10,43 +10,43 @@ use Overnet::Burner::Util qw(read_file write_file);
 our $VERSION = '0.001';
 
 sub operations {
-  return {
-    seed                      => [action => \&_seed,    []],
-    backup                    => [action => \&_backup,  []],
-    restore                   => [action => \&_restore, []],
-    'restored-matches-source' => [check  => \&_matches, [qw(source_bytes restored_bytes bytes_equal)]],
-  };
+    return {
+        seed                      => [action => \&_seed,    []],
+        backup                    => [action => \&_backup,  []],
+        restore                   => [action => \&_restore, []],
+        'restored-matches-source' => [check  => \&_matches, [qw(source_bytes restored_bytes bytes_equal)]],
+    };
 }
 
 sub _seed {
-  my ($state) = @_;
-  return {pass => write_file(File::Spec->catfile($state, 'source'), "synthetic club guide\n")};
+    my ($state) = @_;
+    return {pass => write_file(File::Spec->catfile($state, 'source'), "synthetic club guide\n")};
 }
 
 sub _backup {
-  my ($state) = @_;
-  return {pass => copy(File::Spec->catfile($state, 'source'), File::Spec->catfile($state, 'backup')) ? 1 : 0};
+    my ($state) = @_;
+    return {pass => copy(File::Spec->catfile($state, 'source'), File::Spec->catfile($state, 'backup')) ? 1 : 0};
 }
 
 sub _restore {
-  my ($state) = @_;
-  return {pass => copy(File::Spec->catfile($state, 'backup'), File::Spec->catfile($state, 'restored')) ? 1 : 0};
+    my ($state) = @_;
+    return {pass => copy(File::Spec->catfile($state, 'backup'), File::Spec->catfile($state, 'restored')) ? 1 : 0};
 }
 
 sub _matches {
-  my ($state)  = @_;
-  my $source   = File::Spec->catfile($state, 'source');
-  my $restored = File::Spec->catfile($state, 'restored');
-  return if !-f $source;
-  my $before = read_file($source);
-  my $after  = -f $restored                        ? read_file($restored) : undef;
-  my $equal  = defined $after && $before eq $after ? 1                    : 0;
-  return {
-    pass           => $equal,
-    source_bytes   => length($before),
-    restored_bytes => defined $after ? length($after) : 0,
-    bytes_equal    => $equal
-  };
+    my ($state)  = @_;
+    my $source   = File::Spec->catfile($state, 'source');
+    my $restored = File::Spec->catfile($state, 'restored');
+    return if !-f $source;
+    my $before = read_file($source);
+    my $after  = -f $restored                        ? read_file($restored) : undef;
+    my $equal  = defined $after && $before eq $after ? 1                    : 0;
+    return {
+        pass           => $equal,
+        source_bytes   => length($before),
+        restored_bytes => defined $after ? length($after) : 0,
+        bytes_equal    => $equal
+    };
 }
 
 1;

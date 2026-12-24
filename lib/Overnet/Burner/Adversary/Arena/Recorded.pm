@@ -11,67 +11,67 @@ has baseline_ref => (is => 'ro');
 has responses    => (is => 'ro');
 
 sub BUILDARGS {
-  my ($class, @args) = @_;
-  my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
+    my ($class, @args) = @_;
+    my %args = @args == 1 && ref($args[0]) eq 'HASH' ? %{$args[0]} : @args;
 
-  my $baseline_ref = defined $args{baseline_ref} ? $args{baseline_ref} : 'recorded';
-  if (ref($baseline_ref)) {
-    croak "baseline_ref must be a scalar\n";
-  }
-
-  my $responses = defined $args{responses} ? $args{responses} : [];
-  if (ref($responses) ne 'ARRAY') {
-    croak "responses must be an array reference\n";
-  }
-  for my $batch (@{$responses}) {
-    if (ref($batch) ne 'ARRAY') {
-      croak "each response batch must be an array reference\n";
+    my $baseline_ref = defined $args{baseline_ref} ? $args{baseline_ref} : 'recorded';
+    if (ref($baseline_ref)) {
+        croak "baseline_ref must be a scalar\n";
     }
-    for my $observation (@{$batch}) {
-      if (
-        !(
-             ref($observation) eq 'HASH'
-          && defined $observation->{type}
-          && !ref($observation->{type})
-          && length $observation->{type}
-        )
-      ) {
-        croak "each recorded observation must be an object with a type\n";
-      }
-    }
-  }
 
-  return {baseline_ref => $baseline_ref, responses => $responses};
+    my $responses = defined $args{responses} ? $args{responses} : [];
+    if (ref($responses) ne 'ARRAY') {
+        croak "responses must be an array reference\n";
+    }
+    for my $batch (@{$responses}) {
+        if (ref($batch) ne 'ARRAY') {
+            croak "each response batch must be an array reference\n";
+        }
+        for my $observation (@{$batch}) {
+            if (
+                !(
+                       ref($observation) eq 'HASH'
+                    && defined $observation->{type}
+                    && !ref($observation->{type})
+                    && length $observation->{type}
+                )
+            ) {
+                croak "each recorded observation must be an object with a type\n";
+            }
+        }
+    }
+
+    return {baseline_ref => $baseline_ref, responses => $responses};
 }
 
 sub reset {    ## no critic (ProhibitBuiltinHomonyms)
-  my ($self) = @_;
-  $self->{_cursor} = 0;
-  return;
+    my ($self) = @_;
+    $self->{_cursor} = 0;
+    return;
 }
 
 sub apply {
-  my ($self, $action) = @_;
-  if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
-    croak "apply expects an action object with a type\n";
-  }
+    my ($self, $action) = @_;
+    if (!(ref($action) eq 'HASH' && defined $action->{type} && !ref($action->{type}) && length $action->{type})) {
+        croak "apply expects an action object with a type\n";
+    }
 
-  my $cursor = $self->{_cursor} || 0;
-  my $batch  = $cursor <= $#{$self->responses} ? $self->responses->[$cursor] : [];
-  $self->{_cursor} = $cursor + 1;
+    my $cursor = $self->{_cursor} || 0;
+    my $batch  = $cursor <= $#{$self->responses} ? $self->responses->[$cursor] : [];
+    $self->{_cursor} = $cursor + 1;
 
-  return [map { _copy($_) } @{$batch}];
+    return [map { _copy($_) } @{$batch}];
 }
 
 sub _copy {
-  my ($value) = @_;
-  if (ref($value) eq 'HASH') {
-    return {map { $_ => _copy($value->{$_}) } keys %{$value}};
-  }
-  if (ref($value) eq 'ARRAY') {
-    return [map { _copy($_) } @{$value}];
-  }
-  return $value;
+    my ($value) = @_;
+    if (ref($value) eq 'HASH') {
+        return {map { $_ => _copy($value->{$_}) } keys %{$value}};
+    }
+    if (ref($value) eq 'ARRAY') {
+        return [map { _copy($_) } @{$value}];
+    }
+    return $value;
 }
 
 1;
